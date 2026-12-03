@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv generator-info-name="Freeview-EPG-Fixture">
+  <channel id="cbeebies.uk">
+    <display-name>CBeebies</display-name>
+    <icon src="https://example.com/logos/cbeebies.png" />
+  </channel>
+  <channel id="cbbc.uk">
+    <display-name>CBBC</display-name>
+    <icon src="https://example.com/logos/cbbc.png" />
+  </channel>
+  <channel id="bbc1-london.uk">
+    <display-name>BBC One London</display-name>
+    <icon src="https://example.com/logos/bbc1.png" />
+  </channel>
+  <channel id="itv1.uk">
+    <display-name>ITV1</display-name>
+  </channel>
+  <channel id="4music.uk">
+    <display-name>4Music</display-name>
+  </channel>
+  <channel id="bbc-radio-1.uk">
+    <display-name>BBC Radio 1</display-name>
+    <icon src="https://example.com/logos/radio1.png" />
+  </channel>
+  <channel id="classic-fm.uk">
+    <display-name>Classic FM</display-name>
+  </channel>
+  <channel id="talksport.uk">
+    <display-name>talkSPORT</display-name>
+  </channel>
+  <channel id="absolute-radio.uk">
+    <display-name>Absolute Radio</display-name>
+  </channel>
+
+  <!-- Yesterday (2026-12-02) -->
+  <programme start="20261202080000 +0000" stop="20261202081500 +0000" channel="cbeebies.uk">
+    <title lang="en">Peter Rabbit</title>
+    <sub-title lang="en">The Tale of the Radish Robber</sub-title>
+    <desc lang="en">Peter and Benjamin try to rescue Mr McGregor's prize radishes.</desc>
+    <episode-num system="xmltv_ns">0.3.</episode-num>
+    <icon src="https://example.com/posters/peter-rabbit-1.jpg" />
+  </programme>
+
+  <!-- Today (2026-12-03) -->
+  <programme start="20261203073500 +0000" stop="20261203074500 +0000" channel="cbeebies.uk">
+    <title lang="en">Peter Rabbit</title>
+    <sub-title lang="en">The Tale of the Greedy Fox</sub-title>
+    <desc lang="en">Mr Tod tries to catch Peter and Lily while they forage for berries.</desc>
+    <episode-num system="xmltv_ns">1.5.</episode-num>
+    <icon src="https://example.com/posters/peter-rabbit-2.jpg" />
+  </programme>
+
+  <programme start="20261203163000 +0000" stop="20261203164500 +0000" channel="cbeebies.uk">
+    <title lang="en">Peter Rabbit</title>
+    <sub-title lang="en">The Tale of the Secret Treehouse</sub-title>
+    <desc lang="en">Peter builds a hideout high in the woods.</desc>
+    <episode-num system="onscreen">S02E08</episode-num>
+    <icon src="https://example.com/posters/peter-rabbit-3.jpg" />
+  </programme>
+
+  <programme start="20261203080000 +0000" stop="20261203081000 +0000" channel="cbeebies.uk">
+    <title lang="en">Bluey</title>
+    <desc lang="en">Bluey and Bingo play keepy uppy with a balloon.</desc>
+  </programme>
+
+  <!-- Cross-channel programme -->
+  <programme start="20261203180000 +0000" stop="20261203183000 +0000" channel="bbc1-london.uk">
+    <title lang="en">BBC News at Six</title>
+  </programme>
+
+  <!-- BST (+0100) midnight-crossing test -->
+  <programme start="20260715233000 +0100" stop="20260716003000 +0100" channel="itv1.uk">
+    <title lang="en">Late Night Film</title>
+    <desc lang="en">A classic British comedy.</desc>
+  </programme>
+
+  <!-- TV music channel must NOT be excluded -->
+  <programme start="20261203200000 +0000" stop="20261203210000 +0000" channel="4music.uk">
+    <title lang="en">Top 40 Pop Hits</title>
+  </programme>
+
+  <!-- Tomorrow (2026-12-04) -->
+  <programme start="20261204073500 +0000" stop="20261204074500 +0000" channel="cbeebies.uk">
+    <title lang="en">Peter Rabbit</title>
+    <sub-title lang="en">The Tale of the Giant Pumpkin</sub-title>
+    <episode-num system="xmltv_ns">1.10.</episode-num>
+  </programme>
+
+  <!-- Radio broadcasts (must be excluded with their channels) -->
+  <programme start="20261203070000 +0000" stop="20261203100000 +0000" channel="bbc-radio-1.uk">
+    <title lang="en">Radio 1 Breakfast</title>
+  </programme>
+  <programme start="20261203090000 +0000" stop="20261203120000 +0000" channel="classic-fm.uk">
+    <title lang="en">Morning Classics</title>
+  </programme>
+</tv>
