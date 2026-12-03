@@ -49,7 +49,13 @@ export function isValidEpgIndex(value: unknown): value is EpgIndex {
       return false;
     }
     if (prog.channelDates !== undefined) {
-      if (!prog.channelDates || typeof prog.channelDates !== 'object') return false;
+      if (
+        !prog.channelDates ||
+        typeof prog.channelDates !== 'object' ||
+        Array.isArray(prog.channelDates)
+      ) {
+        return false;
+      }
       for (const vals of Object.values(prog.channelDates as Record<string, unknown>)) {
         if (!isNumberArray(vals)) return false;
       }

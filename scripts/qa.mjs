@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 const isWindows = process.platform === 'win32';
@@ -59,13 +59,25 @@ try {
     ASTRO_PUBLIC_DIR: '.qa-public',
   });
 
-  if (
-    !existsSync(path.join(qaDistDir, 'index.html')) ||
-    !existsSync(path.join(qaDistDir, 'favicon.svg'))
-  ) {
+  const builtIndexPath = path.join(qaDistDir, 'index.html');
+  if (!existsSync(builtIndexPath) || !existsSync(path.join(qaDistDir, 'favicon.svg'))) {
     throw new Error(
       '[QA FAILED] Missing expected build outputs (.qa-dist/index.html or .qa-dist/favicon.svg).',
     );
+  }
+  const builtHtml = readFileSync(builtIndexPath, 'utf8');
+  for (const requiredId of [
+    'programme-search',
+    'channel-search',
+    'day-tabs',
+    'results-panel',
+    'results-summary',
+    'results-list',
+    'schedule-updated',
+  ]) {
+    if (!builtHtml.includes(`id="${requiredId}"`)) {
+      throw new Error(`[QA FAILED] Built index.html is missing required element #${requiredId}.`);
+    }
   }
 
   console.log('\n[QA PASSED] All checks succeeded.');

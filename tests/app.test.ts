@@ -114,6 +114,21 @@ describe('EpgClient', () => {
     );
     await expect(badChannelDatesClient.loadIndex()).rejects.toThrow(/Invalid EPG index/);
 
+    const arrayChannelDatesClient = new EpgClient(
+      '/',
+      (async () =>
+        new Response(
+          JSON.stringify({
+            generatedAt: '2026-12-03T09:00:00.000Z',
+            dates: ['2026-12-03'],
+            channels: [{ id: 'c1', name: 'C1' }],
+            programmes: [{ title: 'Show', channels: [0], dates: [0], channelDates: [] }],
+          }),
+          { status: 200 },
+        )) as typeof fetch,
+    );
+    await expect(arrayChannelDatesClient.loadIndex()).rejects.toThrow(/Invalid EPG index/);
+
     // Cache-epoch safety: in-flight loadDay before clearCache() must not poison cache for new epoch
     let releaseOldDay!: (res: Response) => void;
     const epochClient = new EpgClient('/', ((input: RequestInfo | URL) => {
@@ -875,5 +890,24 @@ describe('initApp UI', () => {
     filter.sync();
     expect(chipsEl.children).toHaveLength(0);
     ac.abort();
+  });
+
+  it('mounts cleanly against the real src/pages/index.astro template markup', async () => {
+    const astroSource = readFileSync(path.resolve('src/pages/index.astro'), 'utf8');
+    const match = /<Layout>([\s\S]*?)<script>/.exec(astroSource);
+    expect(match?.[1]).toBeDefined();
+
+    document.body.innerHTML = match![1]!;
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+
+    const ctrl = await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    expect(document.querySelector('#results-summary')?.textContent).toContain(
+      '2 episodes of Peter Rabbit on Today (Thu 3 Dec)',
+    );
+    ctrl.destroy();
   });
 });
