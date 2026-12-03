@@ -4,7 +4,15 @@ import tseslint from 'typescript-eslint';
 
 export default [
   {
-    ignores: ['dist/', '.qa-dist/', '.astro/', 'node_modules/', 'coverage/', 'public/data/'],
+    ignores: [
+      'dist/',
+      '.qa-dist/',
+      '.qa-public/',
+      '.astro/',
+      'node_modules/',
+      'coverage/',
+      'public/data/',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

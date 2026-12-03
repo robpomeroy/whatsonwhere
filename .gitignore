@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .qa-dist/
+.qa-public/
 .astro/
 coverage/
 public/data/

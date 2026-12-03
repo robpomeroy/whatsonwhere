@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 const isWindows = process.platform === 'win32';
@@ -30,30 +30,31 @@ runStep('Formatting check', ['run', 'format:check']);
 runStep('Tests & coverage', ['run', 'test:coverage']);
 
 const fixturePath = path.resolve('tests/fixtures/sample-epg.xml');
-const dataDir = path.resolve('public/data');
-const backupDataDir = path.resolve(`public/.data-qa-bak-${process.pid}`);
+const qaPublicDir = path.resolve('.qa-public');
 const qaDistDir = path.resolve('.qa-dist');
-
-let hadLiveData = false;
-if (existsSync(dataDir)) {
-  renameSync(dataDir, backupDataDir);
-  hadLiveData = true;
-}
 
 try {
   if (existsSync(fixturePath) && existsSync(path.resolve('scripts/fetch-epg.mjs'))) {
-    runStep('Generate EPG data from fixture', ['run', 'fetch-epg', '--', '--input', fixturePath]);
+    runStep('Generate EPG data from fixture', [
+      'run',
+      'fetch-epg',
+      '--',
+      '--input',
+      fixturePath,
+      '--output',
+      path.join('.qa-public', 'data'),
+    ]);
   }
-  runStep('Static Astro build (isolated)', ['run', 'build'], { ASTRO_OUT_DIR: '.qa-dist' });
+  runStep('Static Astro build (isolated)', ['run', 'build'], {
+    ASTRO_OUT_DIR: '.qa-dist',
+    ASTRO_PUBLIC_DIR: '.qa-public',
+  });
 } finally {
   if (existsSync(qaDistDir)) {
     rmSync(qaDistDir, { recursive: true, force: true });
   }
-  if (existsSync(dataDir)) {
-    rmSync(dataDir, { recursive: true, force: true });
-  }
-  if (hadLiveData && existsSync(backupDataDir)) {
-    renameSync(backupDataDir, dataDir);
+  if (existsSync(qaPublicDir)) {
+    rmSync(qaPublicDir, { recursive: true, force: true });
   }
 }
 
