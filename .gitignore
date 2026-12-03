@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.astro/
+coverage/
+public/data/
+.env
+*.log
+.DS_Store
+Thumbs.db

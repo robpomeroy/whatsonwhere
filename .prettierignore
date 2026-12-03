@@ -1,0 +1,9 @@
+dist/
+.astro/
+node_modules/
+coverage/
+public/data/
+package-lock.json
+LICENCE
+.antigravity/
+.vscode/
