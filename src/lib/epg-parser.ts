@@ -79,7 +79,7 @@ const PRIVATE_HOST_PATTERNS: RegExp[] = [
 /**
  * Conservatively identifies UK Freeview digital radio stations so TV channels are preserved.
  */
-export function isRadioChannel(_id: string, displayName: string): boolean {
+export function isRadioChannel(displayName: string): boolean {
   const name = displayName.trim();
   if (/\btv\b/i.test(name)) {
     return false;
@@ -92,21 +92,15 @@ function asArray<T>(value: T | T[] | undefined): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function decodeNumericEntities(text: string): string {
-  return text
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16)));
-}
-
 function extractText(
   value: string | XmlTextNode | Array<string | XmlTextNode> | undefined,
 ): string | undefined {
   for (const item of asArray(value)) {
     if (typeof item === 'string') {
-      const trimmed = decodeNumericEntities(item.trim());
+      const trimmed = item.trim();
       if (trimmed) return trimmed;
     } else if (item && item['#text'] !== undefined) {
-      const trimmed = decodeNumericEntities(String(item['#text']).trim());
+      const trimmed = String(item['#text']).trim();
       if (trimmed) return trimmed;
     }
   }
@@ -183,8 +177,8 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
   if (!xmlContent.trim()) {
     throw new Error('EPG XML content is empty.');
   }
-  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(xmlContent)) {
-    throw new Error('EPG XML contains disallowed DOCTYPE or ENTITY declarations.');
+  if (/<!ENTITY\b/i.test(xmlContent) || /<!DOCTYPE\b[^>]*\[/i.test(xmlContent)) {
+    throw new Error('EPG XML contains disallowed ENTITY or internal DTD declarations.');
   }
 
   const parser = new XMLParser({
@@ -192,6 +186,7 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
     attributeNamePrefix: '@_',
     trimValues: true,
     parseTagValue: false,
+    htmlEntities: true,
     processEntities: {
       enabled: true,
       maxTotalExpansions: 100_000,
@@ -216,7 +211,7 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
     const id = ch['@_id']?.trim();
     const name = extractText(ch['display-name']);
     if (!id || !name) continue;
-    if (isRadioChannel(id, name)) continue;
+    if (isRadioChannel(name)) continue;
     if (channelIndexById.has(id)) continue;
 
     const icon = extractSafeIconUrl(ch.icon);

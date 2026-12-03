@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 const isWindows = process.platform === 'win32';
@@ -23,6 +23,7 @@ function runStep(label, args, extraEnv = {}) {
 }
 
 const fixturePath = path.resolve('tests/fixtures/sample-epg.xml');
+const publicDir = path.resolve('public');
 const qaPublicDir = path.resolve('.qa-public');
 const qaDistDir = path.resolve('.qa-dist');
 
@@ -32,6 +33,15 @@ try {
   runStep('CSS lint', ['run', 'lint:css']);
   runStep('Formatting check', ['run', 'format:check']);
   runStep('Tests & coverage', ['run', 'test:coverage']);
+
+  mkdirSync(qaPublicDir, { recursive: true });
+  if (existsSync(publicDir)) {
+    for (const entry of readdirSync(publicDir, { withFileTypes: true })) {
+      if (entry.isFile()) {
+        copyFileSync(path.join(publicDir, entry.name), path.join(qaPublicDir, entry.name));
+      }
+    }
+  }
 
   if (existsSync(fixturePath) && existsSync(path.resolve('scripts/fetch-epg.mjs'))) {
     runStep('Generate EPG data from fixture', [
@@ -48,6 +58,15 @@ try {
     ASTRO_OUT_DIR: '.qa-dist',
     ASTRO_PUBLIC_DIR: '.qa-public',
   });
+
+  if (
+    !existsSync(path.join(qaDistDir, 'index.html')) ||
+    !existsSync(path.join(qaDistDir, 'favicon.svg'))
+  ) {
+    throw new Error(
+      '[QA FAILED] Missing expected build outputs (.qa-dist/index.html or .qa-dist/favicon.svg).',
+    );
+  }
 
   console.log('\n[QA PASSED] All checks succeeded.');
 } catch (error) {

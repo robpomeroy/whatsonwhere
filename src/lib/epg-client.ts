@@ -1,9 +1,21 @@
 import type { BroadcastRecord, EpgIndex } from './types.ts';
 
+const REQUEST_TIMEOUT_MS = 15_000;
+
 function joinBase(baseUrl: string, relativePath: string): string {
   const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
   const cleanRel = relativePath.startsWith('/') ? relativePath.slice(1) : relativePath;
   return `${normalizedBase}${cleanRel}`;
+}
+
+function createTimeoutSignal(): AbortSignal | undefined {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    : undefined;
+}
+
+function isNumberArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every((n) => typeof n === 'number');
 }
 
 export function isValidEpgIndex(value: unknown): value is EpgIndex {
@@ -26,14 +38,24 @@ export function isValidEpgIndex(value: unknown): value is EpgIndex {
       typeof (c as Record<string, unknown>).id === 'string' &&
       typeof (c as Record<string, unknown>).name === 'string',
   );
-  const validProgrammes = obj.programmes.every(
-    (p) =>
-      p &&
-      typeof p === 'object' &&
-      typeof (p as Record<string, unknown>).title === 'string' &&
-      Array.isArray((p as Record<string, unknown>).channels) &&
-      Array.isArray((p as Record<string, unknown>).dates),
-  );
+  const validProgrammes = obj.programmes.every((p) => {
+    if (!p || typeof p !== 'object') return false;
+    const prog = p as Record<string, unknown>;
+    if (
+      typeof prog.title !== 'string' ||
+      !isNumberArray(prog.channels) ||
+      !isNumberArray(prog.dates)
+    ) {
+      return false;
+    }
+    if (prog.channelDates !== undefined) {
+      if (!prog.channelDates || typeof prog.channelDates !== 'object') return false;
+      for (const vals of Object.values(prog.channelDates as Record<string, unknown>)) {
+        if (!isNumberArray(vals)) return false;
+      }
+    }
+    return true;
+  });
 
   return validDates && validChannels && validProgrammes;
 }
@@ -68,8 +90,10 @@ export class EpgClient {
 
   async loadIndex(): Promise<EpgIndex> {
     const fetchFn = this.fetchFn;
+    const signal = createTimeoutSignal();
     const res = await fetchFn(joinBase(this.baseUrl, 'data/index.json'), {
       cache: 'no-cache',
+      ...(signal ? { signal } : {}),
     });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
@@ -98,8 +122,9 @@ export class EpgClient {
     );
 
     const fetchFn = this.fetchFn;
+    const signal = createTimeoutSignal();
     const promise = (async () => {
-      const res = await fetchFn(url);
+      const res = await fetchFn(url, signal ? { signal } : undefined);
       if (!res.ok) {
         throw new Error(`Failed to load ${dateKey}: HTTP ${res.status}`);
       }

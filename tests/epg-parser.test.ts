@@ -12,21 +12,21 @@ const fixtureXml = readFileSync(path.resolve('tests/fixtures/sample-epg.xml'), '
 
 describe('isRadioChannel', () => {
   it('identifies known UK radio channels conservatively', () => {
-    expect(isRadioChannel('bbc-radio-1.uk', 'BBC Radio 1')).toBe(true);
-    expect(isRadioChannel('classic-fm.uk', 'Classic FM')).toBe(true);
-    expect(isRadioChannel('talksport.uk', 'talkSPORT')).toBe(true);
-    expect(isRadioChannel('absolute-radio.uk', 'Absolute Radio')).toBe(true);
-    expect(isRadioChannel('heart-80s.uk', 'Heart 80s')).toBe(true);
-    expect(isRadioChannel('gold-radio.uk', 'Gold Radio')).toBe(true);
+    expect(isRadioChannel('BBC Radio 1')).toBe(true);
+    expect(isRadioChannel('Classic FM')).toBe(true);
+    expect(isRadioChannel('talkSPORT')).toBe(true);
+    expect(isRadioChannel('Absolute Radio')).toBe(true);
+    expect(isRadioChannel('Heart 80s')).toBe(true);
+    expect(isRadioChannel('Gold Radio')).toBe(true);
   });
 
-  it('does not exclude TV channels including Gold, 4Music, or channels with fm in id', () => {
-    expect(isRadioChannel('cbeebies.uk', 'CBeebies')).toBe(false);
-    expect(isRadioChannel('4music.uk', '4Music')).toBe(false);
-    expect(isRadioChannel('gold.uk', 'Gold')).toBe(false);
-    expect(isRadioChannel('channel-fm.uk', 'Music TV')).toBe(false);
-    expect(isRadioChannel('bbc1-london.uk', 'BBC One London')).toBe(false);
-    expect(isRadioChannel('itv1.uk', 'ITV1')).toBe(false);
+  it('does not exclude TV channels including Gold, 4Music, or TV-suffixed names', () => {
+    expect(isRadioChannel('CBeebies')).toBe(false);
+    expect(isRadioChannel('4Music')).toBe(false);
+    expect(isRadioChannel('Gold')).toBe(false);
+    expect(isRadioChannel('Music TV')).toBe(false);
+    expect(isRadioChannel('BBC One London')).toBe(false);
+    expect(isRadioChannel('ITV1')).toBe(false);
   });
 });
 
@@ -106,21 +106,25 @@ describe('parseEpgXml', () => {
     warnSpy.mockRestore();
   });
 
-  it('decodes built-in XML entities and rejects DOCTYPE/ENTITY declarations', () => {
-    const entityXml = `<tv>
+  it('decodes built-in XML entities without double-decoding, allows external DOCTYPE, and rejects ENTITY/internal DTD', () => {
+    const entityXml = `<!DOCTYPE tv SYSTEM "xmltv.dtd">
+    <tv>
       <channel id="c1"><display-name>ITV &amp; Co</display-name></channel>
       <programme start="20261203190000 +0000" stop="20261203200000 +0000" channel="c1">
         <title>Ant &amp; Dec&#39;s Show</title>
+        <sub-title>Literal &amp;#39; and Bad &#9999999;</sub-title>
         <desc>Tom &amp; Jerry &quot;Special&quot;</desc>
       </programme>
     </tv>`;
     const parsed = parseEpgXml(entityXml);
     expect(parsed.index.channels[0]?.name).toBe('ITV & Co');
     expect(parsed.index.programmes[0]?.title).toBe("Ant & Dec's Show");
+    expect(parsed.days['2026-12-03']?.[0]?.subTitle).not.toBe("Literal ' and Bad ");
+    expect(parsed.days['2026-12-03']?.[0]?.subTitle).toContain('Literal &#39;');
     expect(parsed.days['2026-12-03']?.[0]?.desc).toBe('Tom & Jerry "Special"');
 
     const dtdXml = `<!DOCTYPE tv [<!ENTITY lol "lol">]><tv></tv>`;
-    expect(() => parseEpgXml(dtdXml)).toThrow(/DOCTYPE or ENTITY/);
+    expect(() => parseEpgXml(dtdXml)).toThrow(/ENTITY or internal DTD/);
   });
 
   it('throws on invalid or empty XMLTV data', () => {

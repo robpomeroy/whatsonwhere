@@ -30,15 +30,19 @@ function Get-ValidatedDeployConfig {
   if (-not $DeployHost -or -not $DeployUser -or -not $DeployPath) {
     throw 'DEPLOY_HOST, DEPLOY_USER, and DEPLOY_PATH must be set in .env or environment.'
   }
-  if ($DeployHost -match '^-' -or $DeployHost -match '\s') { throw 'Invalid DEPLOY_HOST.' }
-  if ($DeployUser -match '^-' -or $DeployUser -match '\s') { throw 'Invalid DEPLOY_USER.' }
+  if ($DeployHost -notmatch '^([A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:]+\])$') {
+    throw 'Invalid DEPLOY_HOST.'
+  }
+  if ($DeployUser -notmatch '^[A-Za-z_][A-Za-z0-9._-]*$') {
+    throw 'Invalid DEPLOY_USER.'
+  }
 
   $CleanPath = $DeployPath.TrimEnd('/')
   if (
     $CleanPath -notmatch '^/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+$' -or
-    $CleanPath -match '(^|/)\.\.(/|$)'
+    $CleanPath -match '(^|/)\.\.?(/|$)'
   ) {
-    throw 'DEPLOY_PATH must be an absolute path with at least two segments and no .. segments.'
+    throw 'DEPLOY_PATH must be an absolute path with at least two segments and no . or .. segments.'
   }
 
   $SshPort = if ($env:DEPLOY_SSH_PORT) { $env:DEPLOY_SSH_PORT } else { '22' }

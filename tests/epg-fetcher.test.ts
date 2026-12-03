@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  unlinkSync as unlinkSyncForTest,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -156,6 +157,18 @@ describe('fetchXmlWithRetry', () => {
         retryDelaysMs: [1],
       }),
     ).rejects.toThrow(/network down/);
+
+    const oversizedFetch = vi.fn(
+      async () => new Response('too big', { status: 200, headers: { 'content-length': '999999' } }),
+    ) as unknown as typeof fetch;
+    await expect(
+      fetchXmlWithRetry('https://example.com/epg.xml', {
+        fetchFn: oversizedFetch,
+        maxBytes: 10,
+        retryDelaysMs: [1, 1],
+      }),
+    ).rejects.toThrow(/exceeds maximum/);
+    expect(oversizedFetch).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -184,14 +197,16 @@ describe('acquireLock & releaseLock', () => {
     releaseLock(lockPath);
     releaseLock(lockPath);
 
-    // EPERM from process.kill means process is alive; lock should not be broken
+    // EPERM from process.kill means process is alive; lock should not be broken or released by non-owner
     const killSpy = vi.spyOn(process, 'kill').mockImplementation(() => {
       throw Object.assign(new Error('perm'), { code: 'EPERM' });
     });
     writeFileSync(lockPath, '12345', 'utf8');
     expect(() => acquireLock(lockPath, 60_000)).toThrow(/Another fetch-epg process/);
-    killSpy.mockRestore();
     releaseLock(lockPath);
+    expect(existsSync(lockPath)).toBe(true);
+    killSpy.mockRestore();
+    unlinkSyncForTest(lockPath);
 
     // Non-EEXIST openSync error (e.g. lockPath is a directory) propagates
     const dirAsLock = path.join(dir, 'dir-lock');

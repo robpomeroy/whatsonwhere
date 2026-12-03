@@ -37,26 +37,22 @@ validate_deploy_vars() {
   : "${DEPLOY_USER:?DEPLOY_USER must be set in .env or environment}"
   : "${DEPLOY_PATH:?DEPLOY_PATH must be set in .env or environment}"
 
-  case "$DEPLOY_HOST" in
-    -*|*[[:space:]]*)
-      log "ERROR: Invalid DEPLOY_HOST value."
-      exit 1
-      ;;
-  esac
-  case "$DEPLOY_USER" in
-    -*|*[[:space:]]*)
-      log "ERROR: Invalid DEPLOY_USER value."
-      exit 1
-      ;;
-  esac
+  if ! printf '%s' "$DEPLOY_HOST" | grep -Eq '^([A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:]+\])$'; then
+    log "ERROR: Invalid DEPLOY_HOST value."
+    exit 1
+  fi
+  if ! printf '%s' "$DEPLOY_USER" | grep -Eq '^[A-Za-z_][A-Za-z0-9._-]*$'; then
+    log "ERROR: Invalid DEPLOY_USER value."
+    exit 1
+  fi
 
-  # Strip all trailing slashes and require an absolute path with >= 2 segments and no '..'
+  # Strip all trailing slashes and require an absolute path with >= 2 segments and no '.' or '..'
   CLEAN_PATH="$DEPLOY_PATH"
   while [ "${CLEAN_PATH%/}" != "$CLEAN_PATH" ]; do
     CLEAN_PATH="${CLEAN_PATH%/}"
   done
   case "$CLEAN_PATH" in
-    ''|'/'|*/../*|*/..|../*|*[[:space:]]*)
+    ''|'/'|*/./*|*/.|./*|*/../*|*/..|../*|*[[:space:]]*)
       log "ERROR: Invalid or unsafe DEPLOY_PATH value."
       exit 1
       ;;

@@ -10,7 +10,6 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { parseEpgXml } from './epg-parser.ts';
 
@@ -19,6 +18,13 @@ export const DEFAULT_EPG_URL =
 export const MAX_XML_BYTES = 50 * 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 60_000;
 const STALE_LOCK_MS = 15 * 60 * 1000;
+
+export class NonRetryableFetchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NonRetryableFetchError';
+  }
+}
 
 export function parseDotEnvContent(
   content: string,
@@ -60,12 +66,14 @@ export async function readResponseWithLimit(
 ): Promise<string> {
   const contentLength = Number(response.headers.get('content-length') ?? '0');
   if (contentLength > maxBytes) {
-    throw new Error(`EPG XML exceeds maximum allowed size (${contentLength} > ${maxBytes} bytes).`);
+    throw new NonRetryableFetchError(
+      `EPG XML exceeds maximum allowed size (${contentLength} > ${maxBytes} bytes).`,
+    );
   }
   if (!response.body) {
     const text = await response.text();
     if (Buffer.byteLength(text, 'utf8') > maxBytes) {
-      throw new Error(`EPG XML exceeds maximum allowed size (${maxBytes} bytes).`);
+      throw new NonRetryableFetchError(`EPG XML exceeds maximum allowed size (${maxBytes} bytes).`);
     }
     return text;
   }
@@ -80,7 +88,7 @@ export async function readResponseWithLimit(
     totalBytes += value.byteLength;
     if (totalBytes > maxBytes) {
       await reader.cancel();
-      throw new Error(`EPG XML exceeds maximum allowed size (${maxBytes} bytes).`);
+      throw new NonRetryableFetchError(`EPG XML exceeds maximum allowed size (${maxBytes} bytes).`);
     }
     chunks.push(value);
   }
@@ -101,7 +109,7 @@ export async function fetchXmlWithRetry(
 ): Promise<string> {
   const parsedUrl = new URL(rawUrl);
   if (parsedUrl.protocol !== 'https:') {
-    throw new Error(`EPG_URL must use https:// (received ${parsedUrl.protocol})`);
+    throw new NonRetryableFetchError(`EPG_URL must use https:// (received ${parsedUrl.protocol})`);
   }
 
   const fetchFn = options.fetchFn ?? fetch;
@@ -119,22 +127,17 @@ export async function fetchXmlWithRetry(
         return await readResponseWithLimit(response, maxBytes);
       }
       const isRetryable = response.status >= 500 || response.status === 429;
-      if (!isRetryable || attempt === retryDelaysMs.length) {
-        throw new Error(`Failed to fetch EPG XML: HTTP ${response.status} ${response.statusText}`);
+      if (!isRetryable) {
+        throw new NonRetryableFetchError(
+          `Failed to fetch EPG XML: HTTP ${response.status} ${response.statusText}`,
+        );
       }
-      lastError = new Error(`HTTP ${response.status} ${response.statusText}`);
+      throw new Error(`Failed to fetch EPG XML: HTTP ${response.status} ${response.statusText}`);
     } catch (error) {
+      if (error instanceof NonRetryableFetchError || attempt === retryDelaysMs.length) {
+        throw error;
+      }
       lastError = error;
-      if (attempt === retryDelaysMs.length) {
-        throw error;
-      }
-      if (
-        error instanceof Error &&
-        error.message.startsWith('Failed to fetch EPG XML: HTTP 4') &&
-        !error.message.includes('HTTP 429')
-      ) {
-        throw error;
-      }
     }
 
     const delay = retryDelaysMs[attempt] ?? 2000;
@@ -155,7 +158,7 @@ function isProcessAlive(pid: number): boolean {
 }
 
 export function acquireLock(
-  lockPath: string = path.join(os.tmpdir(), 'whatsonwhere-fetch-epg.lock'),
+  lockPath: string = path.resolve('.epg-stage', 'fetch-epg.lock'),
   staleMs: number = STALE_LOCK_MS,
 ): void {
   mkdirSync(path.dirname(lockPath), { recursive: true });
@@ -184,11 +187,15 @@ export function acquireLock(
   }
 }
 
-export function releaseLock(
-  lockPath: string = path.join(os.tmpdir(), 'whatsonwhere-fetch-epg.lock'),
-): void {
-  if (existsSync(lockPath)) {
-    unlinkSync(lockPath);
+export function releaseLock(lockPath: string = path.resolve('.epg-stage', 'fetch-epg.lock')): void {
+  if (!existsSync(lockPath)) return;
+  try {
+    const ownerPid = readFileSync(lockPath, 'utf8').trim();
+    if (ownerPid === String(process.pid)) {
+      unlinkSync(lockPath);
+    }
+  } catch {
+    // Ignore if already removed by another process.
   }
 }
 
@@ -209,7 +216,7 @@ export async function runFetchEpg(
   const { inputFile, outputDir: rawOutputDir } = parseFetchArgs(argv);
   const outputDir = path.resolve(rawOutputDir);
   const stageRoot = options.stageRoot ?? path.resolve('.epg-stage');
-  const lockPath = options.lockPath ?? path.join(os.tmpdir(), 'whatsonwhere-fetch-epg.lock');
+  const lockPath = options.lockPath ?? path.join(stageRoot, 'fetch-epg.lock');
 
   acquireLock(lockPath);
   const tempDir = path.join(stageRoot, `tmp-${process.pid}`);
