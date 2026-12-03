@@ -9,6 +9,7 @@ Import-DeployEnv '.env'
 $Config = Get-ValidatedDeployConfig
 
 $env:ASTRO_TELEMETRY_DISABLED = '1'
+$env:ASTRO_OUT_DIR = './dist'
 
 Write-DeployLog 'Building static Astro site...'
 npm run build

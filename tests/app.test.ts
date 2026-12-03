@@ -474,8 +474,8 @@ describe('initApp UI', () => {
       now: () => new Date('2026-12-03T10:00:00.000Z'),
     });
 
-    expect(document.querySelector('#results-summary')?.textContent).toContain(
-      'Could not load TV listings for this day.',
+    expect(document.querySelector('#results-summary')?.textContent).toBe(
+      'Could not load TV listings.',
     );
 
     failDay = false;
@@ -740,6 +740,15 @@ describe('initApp UI', () => {
               ...parsed.index,
               generatedAt: '2026-12-04T06:00:00.000Z',
               dates: ['2026-12-03', '2026-12-04'],
+              programmes: parsed.index.programmes.map((p) => ({
+                ...p,
+                dates: p.dates.filter((d) => d < 2),
+                channelDates: p.channelDates
+                  ? Object.fromEntries(
+                      Object.entries(p.channelDates).map(([k, v]) => [k, v.filter((d) => d < 2)]),
+                    )
+                  : undefined,
+              })),
             }),
             { status: 200 },
           );
@@ -812,5 +821,162 @@ describe('initApp UI', () => {
       '2 episodes of Peter Rabbit on Today (Thu 3 Dec)',
     );
     ctrl.destroy();
+  });
+
+  it('validates channelDates bounds, optional broadcast strings, and epoch-scoped inFlightDays', async () => {
+    const badChannelDatesIndex = {
+      ...parsed.index,
+      programmes: [
+        {
+          title: 'Peter Rabbit',
+          channels: [0],
+          dates: [0],
+          channelDates: { 0: [99] },
+        },
+      ],
+    };
+    const badIdxClient = new EpgClient(
+      '',
+      (async () =>
+        new Response(JSON.stringify(badChannelDatesIndex), { status: 200 })) as typeof fetch,
+    );
+    await expect(badIdxClient.loadIndex()).rejects.toThrow(/Invalid EPG index/);
+
+    const badBroadcastClient = new EpgClient(
+      '',
+      (async () =>
+        new Response(
+          JSON.stringify([
+            {
+              p: 0,
+              c: 0,
+              s: '2026-12-03T09:00:00.000Z',
+              e: '2026-12-03T09:30:00.000Z',
+              episode: { toString: null },
+            },
+          ]),
+          { status: 200 },
+        )) as typeof fetch,
+    );
+    await expect(badBroadcastClient.loadDay('2026-12-03', 'v1')).rejects.toThrow(
+      /Invalid broadcast schema/,
+    );
+
+    let resolveFirst!: (res: Response) => void;
+    let callCount = 0;
+    const epochClient = new EpgClient('', (() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(parsed.days['2026-12-03'] ?? []), { status: 200 }),
+      );
+    }) as typeof fetch);
+
+    const firstPromise = epochClient.loadDay('2026-12-03', 'v1');
+    epochClient.clearCache();
+    const secondRecords = await epochClient.loadDay('2026-12-03', 'v1');
+    expect(callCount).toBe(2);
+    expect(secondRecords).toEqual(parsed.days['2026-12-03']);
+    resolveFirst(new Response(JSON.stringify([]), { status: 200 }));
+    await firstPromise;
+  });
+
+  it('resets combobox activeOptionIndex when list shrinks and preserves day-tab focus', async () => {
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+    const ctrl = await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    // Combobox activeOptionIndex reset when list shrinks (via channel filter and input)
+    const searchInput = document.querySelector<HTMLInputElement>('#programme-search')!;
+    searchInput.dispatchEvent(new Event('focus'));
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(searchInput.getAttribute('aria-activedescendant')).toBe('prog-opt-1');
+    const bbc1Checkbox = document.querySelector<HTMLInputElement>(
+      '#channel-list input[type="checkbox"]',
+    )!;
+    bbc1Checkbox.checked = true;
+    bbc1Checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(searchInput.getAttribute('aria-activedescendant')).toBeNull();
+    bbc1Checkbox.checked = false;
+    bbc1Checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(searchInput.getAttribute('aria-activedescendant')).toBe('prog-opt-1');
+    searchInput.value = 'Peter';
+    searchInput.dispatchEvent(new Event('input'));
+    expect(searchInput.getAttribute('aria-activedescendant')).toBeNull();
+
+    // Day-tabs preserve focus on activation
+    const allTab = document.querySelector<HTMLButtonElement>('#day-tab-all')!;
+    allTab.focus();
+    allTab.click();
+    expect(document.activeElement?.id).toBe('day-tab-all');
+
+    ctrl.destroy();
+  });
+
+  it('ignores aborted loadIndex rejection, refreshes index after 5 minutes on visibilitychange, and aborts channel listeners on destroy', async () => {
+    // Aborted loadIndex rejection leaves DOM untouched
+    let rejectLoad!: (err: Error) => void;
+    const ac = new AbortController();
+    const initPromise = initApp(document, {
+      fetchFn: (() =>
+        new Promise<Response>((_res, reject) => {
+          rejectLoad = reject;
+        })) as typeof fetch,
+      signal: ac.signal,
+    });
+    ac.abort();
+    rejectLoad(new Error('Network down'));
+    await initPromise;
+    expect(document.querySelector('#results-summary')?.textContent).toBe('');
+
+    // 5-minute visibilitychange refresh on the same UK day
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+    let currentTime = new Date('2026-12-03T10:00:00.000Z');
+    let indexCalls = 0;
+    const baseFetch = createMockFetch();
+    const ctrl = await initApp(document, {
+      fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes('/data/index.json')) {
+          indexCalls += 1;
+          if (indexCalls === 1) {
+            return new Response(JSON.stringify(parsed.index), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({ ...parsed.index, generatedAt: '2026-12-03T10:06:00.000Z' }),
+            { status: 200 },
+          );
+        }
+        return baseFetch(input, init);
+      }) as typeof fetch,
+      now: () => currentTime,
+    });
+
+    currentTime = new Date('2026-12-03T10:06:00.000Z');
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => {
+      expect(indexCalls).toBe(2);
+    });
+
+    // Destroy aborts dynamic checkbox listener
+    const firstCheckbox = document.querySelector<HTMLInputElement>(
+      '#channel-list input[type="checkbox"]',
+    )!;
+    ctrl.destroy();
+    firstCheckbox.checked = !firstCheckbox.checked;
+    firstCheckbox.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(window.localStorage.getItem('whatsonwhere:channels')).toBeNull();
   });
 });

@@ -72,6 +72,23 @@ describe('getProgrammeDateKeys', () => {
     expect(getProgrammeDateKeys(parsed.index, 'Peter Rabbit', ['bbc1-london.uk'])).toEqual([]);
     expect(getProgrammeDateKeys(parsed.index, 'Nonexistent Show')).toEqual([]);
   });
+
+  it('respects strictChannelDates when channelDates is absent', () => {
+    const noChannelDates = {
+      ...parsed.index,
+      programmes: parsed.index.programmes.map(({ title, channels, dates }) => ({
+        title,
+        channels,
+        dates,
+      })),
+    };
+    expect(getProgrammeDateKeys(noChannelDates, 'Peter Rabbit', ['cbeebies.uk'])).toEqual([
+      '2026-12-02',
+      '2026-12-03',
+      '2026-12-04',
+    ]);
+    expect(getProgrammeDateKeys(noChannelDates, 'Peter Rabbit', ['cbeebies.uk'], true)).toEqual([]);
+  });
 });
 
 describe('findNextAvailableDateKey', () => {

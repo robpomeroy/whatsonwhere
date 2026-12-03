@@ -14,8 +14,15 @@ function createTimeoutSignal(): AbortSignal | undefined {
     : undefined;
 }
 
-function isNumberArray(value: unknown): value is number[] {
-  return Array.isArray(value) && value.every((n) => typeof n === 'number');
+function isValidIndexArray(value: unknown, length: number): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < length)
+  );
+}
+
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === 'string';
 }
 
 export function isValidEpgIndex(value: unknown): value is EpgIndex {
@@ -30,6 +37,8 @@ export function isValidEpgIndex(value: unknown): value is EpgIndex {
     return false;
   }
 
+  const dateCount = obj.dates.length;
+  const channelCount = obj.channels.length;
   const validDates = obj.dates.every((d) => typeof d === 'string');
   const validChannels = obj.channels.every(
     (c) =>
@@ -43,8 +52,8 @@ export function isValidEpgIndex(value: unknown): value is EpgIndex {
     const prog = p as Record<string, unknown>;
     if (
       typeof prog.title !== 'string' ||
-      !isNumberArray(prog.channels) ||
-      !isNumberArray(prog.dates)
+      !isValidIndexArray(prog.channels, channelCount) ||
+      !isValidIndexArray(prog.dates, dateCount)
     ) {
       return false;
     }
@@ -57,7 +66,7 @@ export function isValidEpgIndex(value: unknown): value is EpgIndex {
         return false;
       }
       for (const vals of Object.values(prog.channelDates as Record<string, unknown>)) {
-        if (!isNumberArray(vals)) return false;
+        if (!isValidIndexArray(vals, dateCount)) return false;
       }
     }
     return true;
@@ -68,15 +77,20 @@ export function isValidEpgIndex(value: unknown): value is EpgIndex {
 
 export function isValidBroadcastArray(value: unknown): value is BroadcastRecord[] {
   if (!Array.isArray(value)) return false;
-  return value.every(
-    (item) =>
-      item &&
-      typeof item === 'object' &&
-      typeof (item as Record<string, unknown>).p === 'number' &&
-      typeof (item as Record<string, unknown>).c === 'number' &&
-      typeof (item as Record<string, unknown>).start === 'string' &&
-      typeof (item as Record<string, unknown>).stop === 'string',
-  );
+  return value.every((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const rec = item as Record<string, unknown>;
+    return (
+      typeof rec.p === 'number' &&
+      typeof rec.c === 'number' &&
+      typeof rec.start === 'string' &&
+      typeof rec.stop === 'string' &&
+      isOptionalString(rec.subTitle) &&
+      isOptionalString(rec.desc) &&
+      isOptionalString(rec.episode) &&
+      isOptionalString(rec.icon)
+    );
+  });
 }
 
 export class EpgClient {
@@ -121,7 +135,8 @@ export class EpgClient {
     const cached = this.dayCache.get(dateKey);
     if (cached) return cached;
 
-    const inFlightKey = `${dateKey}:${generatedAt}`;
+    const requestEpoch = this.cacheEpoch;
+    const inFlightKey = `${requestEpoch}:${dateKey}:${generatedAt}`;
     const existing = this.inFlightDays.get(inFlightKey);
     if (existing) return existing;
 
@@ -130,7 +145,6 @@ export class EpgClient {
       `data/days/${dateKey}.json?v=${encodeURIComponent(generatedAt)}`,
     );
 
-    const requestEpoch = this.cacheEpoch;
     const fetchFn = this.fetchFn;
     const signal = createTimeoutSignal();
     const promise = (async () => {

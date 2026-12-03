@@ -100,8 +100,9 @@ export function renderLoadError(
   summaryEl: HTMLElement,
   listEl: HTMLElement,
   onRetry: () => void,
+  signal?: AbortSignal,
 ): void {
-  summaryEl.textContent = 'Could not load TV listings for this day.';
+  summaryEl.textContent = 'Could not load TV listings.';
   listEl.replaceChildren();
   const empty = document.createElement('div');
   empty.className = 'empty-state';
@@ -112,7 +113,7 @@ export function renderLoadError(
   retryBtn.type = 'button';
   retryBtn.className = 'btn-secondary';
   retryBtn.textContent = 'Retry';
-  retryBtn.addEventListener('click', onRetry);
+  retryBtn.addEventListener('click', onRetry, signal ? { signal } : undefined);
   empty.append(p, retryBtn);
   listEl.append(empty);
 }
@@ -125,6 +126,7 @@ export interface EmptyMatchesParams {
   selectedDay: string;
   selectedChannelIds: string[];
   programmeExists: boolean;
+  signal?: AbortSignal;
   onChooseAnother: () => void;
   onSelectDay: (dayKey: string) => void;
   onClearChannels: () => void;
@@ -139,11 +141,13 @@ export function renderEmptyMatches(params: EmptyMatchesParams): void {
     selectedDay,
     selectedChannelIds,
     programmeExists,
+    signal,
     onChooseAnother,
     onSelectDay,
     onClearChannels,
   } = params;
 
+  const listenerOpts = signal ? { signal } : undefined;
   const empty = document.createElement('div');
   empty.className = 'empty-state';
   const p = document.createElement('p');
@@ -155,7 +159,7 @@ export function renderEmptyMatches(params: EmptyMatchesParams): void {
     clearProgBtn.type = 'button';
     clearProgBtn.className = 'btn-secondary';
     clearProgBtn.textContent = 'Choose another programme';
-    clearProgBtn.addEventListener('click', onChooseAnother);
+    clearProgBtn.addEventListener('click', onChooseAnother, listenerOpts);
     empty.append(clearProgBtn);
     listEl.append(empty);
     return;
@@ -171,23 +175,23 @@ export function renderEmptyMatches(params: EmptyMatchesParams): void {
   actions.className = 'empty-actions';
 
   if (selectedDay !== 'all') {
-    const availableDates = getProgrammeDateKeys(index, selectedProgramme, selectedChannelIds);
+    const availableDates = getProgrammeDateKeys(index, selectedProgramme, selectedChannelIds, true);
     const nextDate = findNextAvailableDateKey(availableDates, selectedDay);
     if (nextDate && nextDate !== selectedDay) {
       const jumpBtn = document.createElement('button');
       jumpBtn.type = 'button';
       jumpBtn.className = 'btn-secondary';
       jumpBtn.textContent = `Jump to ${formatDayLabel(nextDate, todayKey)}`;
-      jumpBtn.addEventListener('click', () => onSelectDay(nextDate));
+      jumpBtn.addEventListener('click', () => onSelectDay(nextDate), listenerOpts);
       actions.append(jumpBtn);
     }
 
-    if (availableDates.length > 0) {
+    if (availableDates.length > 0 || (selectedChannelIds.length > 0 && index.dates.length > 0)) {
       const allDaysBtn = document.createElement('button');
       allDaysBtn.type = 'button';
       allDaysBtn.className = 'btn-secondary';
       allDaysBtn.textContent = 'View all days';
-      allDaysBtn.addEventListener('click', () => onSelectDay('all'));
+      allDaysBtn.addEventListener('click', () => onSelectDay('all'), listenerOpts);
       actions.append(allDaysBtn);
     }
   }
@@ -197,7 +201,7 @@ export function renderEmptyMatches(params: EmptyMatchesParams): void {
     clearChBtn.type = 'button';
     clearChBtn.className = 'btn-secondary';
     clearChBtn.textContent = 'Clear channel filter';
-    clearChBtn.addEventListener('click', onClearChannels);
+    clearChBtn.addEventListener('click', onClearChannels, listenerOpts);
     actions.append(clearChBtn);
   }
 

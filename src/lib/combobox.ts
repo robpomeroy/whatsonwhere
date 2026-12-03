@@ -69,6 +69,11 @@ export function setupProgrammeCombobox(opts: ProgrammeComboboxOptions): Programm
     listbox.replaceChildren();
     const visible = matches.slice(0, MAX_DROPDOWN_OPTIONS);
 
+    if (activeOptionIndex < 0 || activeOptionIndex >= visible.length) {
+      activeOptionIndex = -1;
+      input.removeAttribute('aria-activedescendant');
+    }
+
     if (visible.length === 0) {
       const li = document.createElement('li');
       li.className = 'listbox-empty';

@@ -25,9 +25,11 @@ export function renderDayTabs(params: DayTabsParams): void {
     onSelectDay,
   } = params;
 
+  const hadFocus = typeof document !== 'undefined' && container.contains(document.activeElement);
+
   container.replaceChildren();
   const programmeDates = selectedProgramme
-    ? new Set(getProgrammeDateKeys(index, selectedProgramme, selectedChannelIds))
+    ? new Set(getProgrammeDateKeys(index, selectedProgramme, selectedChannelIds, true))
     : new Set<string>();
 
   const items: Array<{ key: string; label: string; hasMatch: boolean }> = index.dates.map(
@@ -89,4 +91,11 @@ export function renderDayTabs(params: DayTabsParams): void {
 
     container.append(btn);
   });
+
+  if (hadFocus) {
+    const selectedBtn = container.querySelector<HTMLButtonElement>(
+      '.day-tab[aria-selected="true"]',
+    );
+    selectedBtn?.focus();
+  }
 }

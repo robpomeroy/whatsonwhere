@@ -119,7 +119,7 @@ export function extractSafeIconUrl(
     try {
       const parsed = new URL(raw);
       if (parsed.protocol !== 'https:') continue;
-      const host = parsed.hostname;
+      const host = parsed.hostname.replace(/\.+$/, '');
       if (!host.startsWith('[') && !host.includes('.')) continue;
       if (PRIVATE_HOST_PATTERNS.some((pattern) => pattern.test(host))) continue;
       return parsed.href;

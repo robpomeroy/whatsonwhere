@@ -48,7 +48,7 @@ export function setupChannelFilter(opts: ChannelFilterOptions): ChannelFilter {
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
       checkbox.checked = selectedChannelIds.includes(ch.id);
-      checkbox.addEventListener('change', () => onToggleChannel(ch.id));
+      checkbox.addEventListener('change', () => onToggleChannel(ch.id), { signal });
       label.append(checkbox);
 
       if (ch.icon) {
@@ -96,7 +96,7 @@ export function setupChannelFilter(opts: ChannelFilterOptions): ChannelFilter {
       removeBtn.className = 'chip-remove';
       removeBtn.setAttribute('aria-label', `Remove ${ch.name}`);
       removeBtn.textContent = '×';
-      removeBtn.addEventListener('click', () => onToggleChannel(ch.id));
+      removeBtn.addEventListener('click', () => onToggleChannel(ch.id), { signal });
 
       chip.append(nameSpan, removeBtn);
       chipsEl.append(chip);

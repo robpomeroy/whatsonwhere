@@ -93,6 +93,7 @@ export function getProgrammeDateKeys(
   index: EpgIndex,
   programmeTitle: string,
   selectedChannelIds: string[] = [],
+  strictChannelDates = false,
 ): string[] {
   const prog = index.programmes.find((p) => p.title === programmeTitle);
   if (!prog) return [];
@@ -100,14 +101,18 @@ export function getProgrammeDateKeys(
   const channelFilter = buildSelectedChannelIndexSet(index.channels, selectedChannelIds);
   let dateIndices: number[];
 
-  if (channelFilter && prog.channelDates) {
-    const merged = new Set<number>();
-    for (const cIdx of channelFilter) {
-      for (const dIdx of prog.channelDates[cIdx] ?? []) {
-        merged.add(dIdx);
+  if (channelFilter) {
+    if (!prog.channelDates) {
+      dateIndices = strictChannelDates ? [] : prog.dates;
+    } else {
+      const merged = new Set<number>();
+      for (const cIdx of channelFilter) {
+        for (const dIdx of prog.channelDates[cIdx] ?? []) {
+          merged.add(dIdx);
+        }
       }
+      dateIndices = [...merged].sort((a, b) => a - b);
     }
-    dateIndices = [...merged].sort((a, b) => a - b);
   } else {
     dateIndices = prog.dates;
   }

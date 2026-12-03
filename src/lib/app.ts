@@ -74,6 +74,7 @@ export async function initApp(
   try {
     index = await client.loadIndex();
   } catch {
+    if (internalAc.signal.aborted) return noopController;
     resultsSummaryEl.textContent = 'Schedule data is not available yet.';
     resultsListEl.replaceChildren();
     const msg = document.createElement('div');
@@ -96,6 +97,8 @@ export async function initApp(
 
   let todayKey = getUkDateKey(nowFn());
   let selectedDay = index.dates.includes(todayKey) ? todayKey : (index.dates[0] ?? 'all');
+  let lastIndexCheckMs = nowFn().getTime();
+  let refreshSeq = 0;
 
   function updateStaleNotice(): void {
     if (!index.dates.includes(todayKey) && index.dates.length > 0) {
@@ -173,6 +176,13 @@ export async function initApp(
     void renderResults();
   }
 
+  function selectDay(dayKey: string): void {
+    if (dayKey !== 'all' && !index.dates.includes(dayKey)) return;
+    selectedDay = dayKey;
+    refreshDayTabs();
+    void renderResults();
+  }
+
   function refreshDayTabs(): void {
     renderDayTabs({
       container: dayTabsEl!,
@@ -182,11 +192,7 @@ export async function initApp(
       selectedDay,
       selectedProgramme,
       selectedChannelIds,
-      onSelectDay: (dayKey) => {
-        selectedDay = dayKey;
-        refreshDayTabs();
-        void renderResults();
-      },
+      onSelectDay: selectDay,
     });
   }
 
@@ -214,12 +220,9 @@ export async function initApp(
       selectedDay,
       selectedChannelIds,
       onChooseAnother: () => selectProgramme(null, true),
-      onSelectDay: (d: string) => {
-        selectedDay = d;
-        refreshDayTabs();
-        void renderResults();
-      },
+      onSelectDay: selectDay,
       onClearChannels: clearChannels,
+      signal: internalAc.signal,
     };
 
     const programmeIdx = programmeIndexByTitle.get(selectedProgramme);
@@ -239,7 +242,12 @@ export async function initApp(
       await Promise.all(daysToFetch.map((d) => client.loadDay(d, index.generatedAt)));
     } catch {
       if (myToken !== renderToken || internalAc.signal.aborted) return;
-      renderLoadError(resultsSummaryEl!, resultsListEl!, () => void renderResults());
+      renderLoadError(
+        resultsSummaryEl!,
+        resultsListEl!,
+        () => void renderResults(),
+        internalAc.signal,
+      );
       return;
     }
 
@@ -310,14 +318,20 @@ export async function initApp(
 
   const onVisibilityChange = (): void => {
     if (document.visibilityState !== 'visible' || internalAc.signal.aborted) return;
-    const newTodayKey = getUkDateKey(nowFn());
-    if (newTodayKey !== todayKey) {
+    const now = nowFn();
+    const nowMs = now.getTime();
+    const newTodayKey = getUkDateKey(now);
+    const dayChanged = newTodayKey !== todayKey;
+    const staleIndexCheck = nowMs - lastIndexCheckMs >= 300_000;
+    if (dayChanged || staleIndexCheck) {
       const prevTodayKey = todayKey;
       todayKey = newTodayKey;
+      lastIndexCheckMs = nowMs;
+      const mySeq = ++refreshSeq;
       void (async () => {
         try {
           const freshIndex = await client.loadIndex();
-          if (internalAc.signal.aborted) return;
+          if (internalAc.signal.aborted || mySeq !== refreshSeq) return;
           if (freshIndex.generatedAt !== index.generatedAt) {
             index = freshIndex;
             client.clearCache();
@@ -332,8 +346,8 @@ export async function initApp(
         } catch {
           // Keep existing index if offline.
         }
-        if (internalAc.signal.aborted) return;
-        if (selectedDay === prevTodayKey && index.dates.includes(newTodayKey)) {
+        if (internalAc.signal.aborted || mySeq !== refreshSeq) return;
+        if (dayChanged && selectedDay === prevTodayKey && index.dates.includes(newTodayKey)) {
           selectedDay = newTodayKey;
         } else if (selectedDay !== 'all' && !index.dates.includes(selectedDay)) {
           selectedDay = index.dates.includes(newTodayKey) ? newTodayKey : (index.dates[0] ?? 'all');

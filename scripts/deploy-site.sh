@@ -12,6 +12,7 @@ load_env_file .env
 validate_deploy_vars
 
 export ASTRO_TELEMETRY_DISABLED=1
+export ASTRO_OUT_DIR=./dist
 
 log "Building static Astro site..."
 npm run build

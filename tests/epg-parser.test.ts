@@ -132,4 +132,12 @@ describe('parseEpgXml', () => {
     expect(() => parseEpgXml('')).toThrow();
     expect(() => parseEpgXml('<tv></tv>')).toThrow();
   });
+
+  it('normalises trailing DNS dots before rejecting private/internal icon hosts', () => {
+    expect(extractSafeIconUrl({ '@_src': 'https://nas.internal./a.jpg' })).toBeUndefined();
+    expect(extractSafeIconUrl({ '@_src': 'https://localhost./a.jpg' })).toBeUndefined();
+    expect(extractSafeIconUrl({ '@_src': 'https://example.com/a.jpg' })).toBe(
+      'https://example.com/a.jpg',
+    );
+  });
 });

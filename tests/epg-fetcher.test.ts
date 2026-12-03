@@ -215,6 +215,15 @@ describe('acquireLock & releaseLock', () => {
     const dirAsLock = path.join(dir, 'dir-lock');
     mkdirSync(dirAsLock);
     expect(() => acquireLock(dirAsLock)).toThrow();
+
+    // Fresh empty lockfile is not reclaimed prematurely; stale empty lockfile is reclaimed
+    const emptyLock = path.join(dir, 'empty.lock');
+    writeFileSync(emptyLock, '', 'utf8');
+    expect(() => acquireLock(emptyLock, 60_000)).toThrow(/Another fetch-epg process/);
+    utimesSync(emptyLock, oldDate, oldDate);
+    acquireLock(emptyLock, 60_000);
+    expect(readFileSync(emptyLock, 'utf8')).toBe(String(process.pid));
+    releaseLock(emptyLock);
   });
 });
 

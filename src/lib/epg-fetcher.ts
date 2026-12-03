@@ -182,9 +182,11 @@ export function acquireLock(
       }
       if (attempt === 0) {
         try {
-          const pid = Number(readFileSync(lockPath, 'utf8').trim());
+          const content = readFileSync(lockPath, 'utf8').trim();
           const ageMs = Date.now() - statSync(lockPath).mtimeMs;
-          if (!isProcessAlive(pid) || ageMs > staleMs) {
+          const isStale =
+            content === '' ? ageMs > staleMs : !isProcessAlive(Number(content)) || ageMs > staleMs;
+          if (isStale) {
             unlinkSync(lockPath);
             continue;
           }
