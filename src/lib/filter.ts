@@ -1,0 +1,124 @@
+import type { BroadcastRecord, ChannelInfo, EpgIndex, ProgrammeIndexEntry } from './types.ts';
+
+export type BroadcastStatus = 'finished' | 'on-now' | 'upcoming';
+
+function buildSelectedChannelIndexSet(
+  channels: ChannelInfo[],
+  selectedChannelIds: string[],
+): Set<number> | null {
+  if (selectedChannelIds.length === 0) return null;
+  const idSet = new Set(selectedChannelIds);
+  const indices = new Set<number>();
+  channels.forEach((ch, idx) => {
+    if (idSet.has(ch.id)) {
+      indices.add(idx);
+    }
+  });
+  return indices;
+}
+
+/**
+ * Searches programmes with case-insensitive ranking (exact -> prefix -> substring),
+ * narrowed to programmes airing on selectedChannelIds when non-empty.
+ */
+export function searchProgrammes(
+  index: EpgIndex,
+  query: string,
+  selectedChannelIds: string[],
+): ProgrammeIndexEntry[] {
+  const channelFilter = buildSelectedChannelIndexSet(index.channels, selectedChannelIds);
+  const needle = query.trim().toLowerCase();
+
+  const candidates = channelFilter
+    ? index.programmes.filter((p) => p.channels.some((cIdx) => channelFilter.has(cIdx)))
+    : index.programmes;
+
+  if (!needle) {
+    return candidates;
+  }
+
+  const exact: ProgrammeIndexEntry[] = [];
+  const prefix: ProgrammeIndexEntry[] = [];
+  const substring: ProgrammeIndexEntry[] = [];
+
+  for (const prog of candidates) {
+    const lower = prog.title.toLowerCase();
+    if (lower === needle) {
+      exact.push(prog);
+    } else if (lower.startsWith(needle)) {
+      prefix.push(prog);
+    } else if (lower.includes(needle)) {
+      substring.push(prog);
+    }
+  }
+
+  return [...exact, ...prefix, ...substring];
+}
+
+/**
+ * Filters channels by case-insensitive substring match on channel name.
+ */
+export function searchChannels(channels: ChannelInfo[], query: string): ChannelInfo[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return channels;
+  return channels.filter((ch) => ch.name.toLowerCase().includes(needle));
+}
+
+/**
+ * Filters a day's broadcasts for a selected programme title and optional channel IDs.
+ */
+export function filterBroadcasts(
+  index: EpgIndex,
+  broadcasts: BroadcastRecord[],
+  programmeTitle: string,
+  selectedChannelIds: string[],
+): BroadcastRecord[] {
+  const programmeIdx = index.programmes.findIndex((p) => p.title === programmeTitle);
+  if (programmeIdx === -1) return [];
+
+  const channelFilter = buildSelectedChannelIndexSet(index.channels, selectedChannelIds);
+
+  return broadcasts
+    .filter((b) => b.p === programmeIdx && (!channelFilter || channelFilter.has(b.c)))
+    .sort((a, b) => a.start.localeCompare(b.start));
+}
+
+/**
+ * Returns sorted UK date keys (YYYY-MM-DD) where the programme airs.
+ */
+export function getProgrammeDateKeys(index: EpgIndex, programmeTitle: string): string[] {
+  const prog = index.programmes.find((p) => p.title === programmeTitle);
+  if (!prog) return [];
+  return prog.dates
+    .map((dateIdx) => index.dates[dateIdx])
+    .filter((d): d is string => d !== undefined);
+}
+
+/**
+ * Finds the next available date key after currentDateKey, or falls back to the earliest.
+ */
+export function findNextAvailableDateKey(
+  availableDateKeys: string[],
+  currentDateKey: string,
+): string | null {
+  if (availableDateKeys.length === 0) return null;
+  const after = availableDateKeys.find((d) => d > currentDateKey);
+  return after ?? availableDateKeys[0] ?? null;
+}
+
+/**
+ * Computes whether a broadcast is finished, on now, or upcoming.
+ */
+export function getBroadcastStatus(
+  startIso: string,
+  stopIso: string,
+  now: Date = new Date(),
+): BroadcastStatus {
+  const nowMs = now.getTime();
+  const startMs = new Date(startIso).getTime();
+  const stopMs = new Date(stopIso).getTime();
+
+  if (nowMs >= stopMs) return 'finished';
+  if (nowMs >= startMs) return 'on-now';
+  return 'upcoming';
+}
