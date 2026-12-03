@@ -36,6 +36,13 @@ npm run update-site
 | `npm run qa`          | Run the full QA quality gate (types, lint, format, tests, fixture build) |
 | `npm run preview`     | Preview the built `dist/` site locally                                   |
 
+## Deployment Overview
+
+- **Site shell (`dist/` excluding `data/`):** Deployed from your dev machine via `scripts/deploy-site.ps1` (Windows) or `scripts/deploy-site.sh` (Linux/macOS) when code changes.
+- **Daily EPG data (`data/`):** Updated daily from your Synology NAS via `npm ci --omit=dev` and `scripts/daily-update.sh` (pure JavaScript, no native binaries).
+
+See [Deployment](docs/deployment.md) for full setup instructions.
+
 ## Documentation
 
 - [Architecture](docs/architecture.md) — for system architects and designers

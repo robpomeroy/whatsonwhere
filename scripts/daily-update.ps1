@@ -30,12 +30,10 @@ if (-not $DeployHost -or -not $DeployUser -or -not $DeployPath) {
   throw 'DEPLOY_HOST, DEPLOY_USER, and DEPLOY_PATH must be set in .env or environment.'
 }
 
-$env:ASTRO_TELEMETRY_DISABLED = '1'
-
-Write-Log 'Starting daily EPG fetch and static build...'
-npm run update-site
+Write-Log 'Starting daily EPG data fetch...'
+npm run fetch-epg
 if ($LASTEXITCODE -ne 0) {
-  throw "update-site failed with exit code $LASTEXITCODE"
+  throw "fetch-epg failed with exit code $LASTEXITCODE"
 }
 
 $Rsync = Get-Command rsync -ErrorAction SilentlyContinue
@@ -49,11 +47,12 @@ if ($env:DEPLOY_SSH_KEY) {
   $SshCmd = "$SshCmd -i `"$($env:DEPLOY_SSH_KEY)`""
 }
 
-$Target = "${DeployUser}@${DeployHost}:${DeployPath}"
-Write-Log "Publishing dist/ to $Target via rsync..."
-& rsync -az --delete -e $SshCmd 'dist/' $Target
+$CleanPath = $DeployPath.TrimEnd('/')
+$Target = "${DeployUser}@${DeployHost}:${CleanPath}/data/"
+Write-Log "Publishing public/data/ to $Target via rsync..."
+& rsync -az --delete -e $SshCmd 'public/data/' $Target
 if ($LASTEXITCODE -ne 0) {
   throw "rsync failed with exit code $LASTEXITCODE"
 }
 
-Write-Log 'Daily update and publish completed successfully.'
+Write-Log 'Daily EPG data update completed successfully.'

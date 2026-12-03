@@ -132,4 +132,119 @@ describe('initApp UI', () => {
     expect(notice?.hidden).toBe(false);
     expect(notice?.textContent).toContain("Today's date is not in this schedule");
   });
+
+  it('supports programme combobox keyboard navigation, selection, and clear button', async () => {
+    await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    const input = document.querySelector<HTMLInputElement>('#programme-search')!;
+    const listbox = document.querySelector<HTMLUListElement>('#programme-listbox')!;
+    const clearBtn = document.querySelector<HTMLButtonElement>('#programme-clear')!;
+
+    input.dispatchEvent(new Event('focus'));
+    expect(listbox.hidden).toBe(false);
+
+    input.value = 'Peter';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+
+    await new Promise((r) => setTimeout(r, 10));
+    expect(input.value).toBe('Peter Rabbit');
+    expect(document.querySelector('#results-summary')?.textContent).toContain('2 episodes');
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(listbox.hidden).toBe(true);
+
+    clearBtn.click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(input.value).toBe('');
+    expect(document.querySelector('#results-summary')?.textContent).toContain(
+      'Choose a programme above',
+    );
+  });
+
+  it('supports channel search, checkbox toggle, chip removal, and clear all', async () => {
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+
+    await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    const channelInput = document.querySelector<HTMLInputElement>('#channel-search')!;
+    channelInput.value = 'CBeebies';
+    channelInput.dispatchEvent(new Event('input'));
+
+    const checkbox = document.querySelector<HTMLInputElement>(
+      '#channel-list input[type="checkbox"]',
+    )!;
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(1);
+
+    const removeChip = document.querySelector<HTMLButtonElement>('#channel-chips .chip-remove')!;
+    removeChip.click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(0);
+
+    const cbAgain = document.querySelector<HTMLInputElement>(
+      '#channel-list input[type="checkbox"]',
+    )!;
+    cbAgain.checked = true;
+    cbAgain.dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 10));
+
+    document.querySelector<HTMLButtonElement>('#channel-clear')!.click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(0);
+  });
+
+  it('handles index fetch failure gracefully', async () => {
+    await initApp(document, {
+      fetchFn: (async () => new Response('Error', { status: 500 })) as typeof fetch,
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    expect(document.querySelector('#results-summary')?.textContent).toContain(
+      'Schedule data is not available yet.',
+    );
+  });
+
+  it('supports empty-state Jump to and View all days buttons plus empty search states', async () => {
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+
+    await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => new Date('2026-07-15T10:00:00.000Z'),
+    });
+
+    const jumpBtn = Array.from(document.querySelectorAll('.empty-actions button')).find((b) =>
+      b.textContent?.startsWith('Jump to '),
+    ) as HTMLButtonElement | undefined;
+    expect(jumpBtn).toBeDefined();
+    jumpBtn?.click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(document.querySelector('#results-summary')?.textContent).toContain('1 episode');
+
+    const channelInput = document.querySelector<HTMLInputElement>('#channel-search')!;
+    channelInput.value = 'NoSuchChannelXYZ';
+    channelInput.dispatchEvent(new Event('input'));
+    expect(document.querySelector('#channel-list')?.textContent).toContain(
+      'No channels match your search.',
+    );
+
+    const progInput = document.querySelector<HTMLInputElement>('#programme-search')!;
+    progInput.value = 'NoSuchProgrammeXYZ';
+    progInput.dispatchEvent(new Event('focus'));
+    expect(document.querySelector('#programme-listbox')?.textContent).toContain(
+      'No matching programmes found.',
+    );
+    progInput.dispatchEvent(new Event('blur'));
+  });
 });

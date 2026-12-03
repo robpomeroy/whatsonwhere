@@ -20,13 +20,11 @@ fi
 : "${DEPLOY_USER:?DEPLOY_USER must be set in .env or environment}"
 : "${DEPLOY_PATH:?DEPLOY_PATH must be set in .env or environment}"
 
-export ASTRO_TELEMETRY_DISABLED=1
+log "Starting daily EPG data fetch..."
+npm run fetch-epg
 
-log "Starting daily EPG fetch and static build..."
-npm run update-site
-
-if [ ! -d dist ]; then
-  log "ERROR: dist/ directory not found after build; aborting rsync."
+if [ ! -f public/data/index.json ]; then
+  log "ERROR: public/data/index.json not found after fetch; aborting rsync."
   exit 1
 fi
 
@@ -36,8 +34,9 @@ if [ -n "${DEPLOY_SSH_KEY:-}" ]; then
   SSH_CMD="$SSH_CMD -i $DEPLOY_SSH_KEY"
 fi
 
-TARGET="${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}"
-log "Publishing dist/ to $TARGET via rsync..."
-rsync -az --delete -e "$SSH_CMD" dist/ "$TARGET"
+CLEAN_PATH="${DEPLOY_PATH%/}"
+TARGET="${DEPLOY_USER}@${DEPLOY_HOST}:${CLEAN_PATH}/data/"
+log "Publishing public/data/ to $TARGET via rsync..."
+rsync -az --delete -e "$SSH_CMD" public/data/ "$TARGET"
 
-log "Daily update and publish completed successfully."
+log "Daily EPG data update completed successfully."
