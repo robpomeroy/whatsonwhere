@@ -31,13 +31,19 @@ describe('isRadioChannel', () => {
 });
 
 describe('extractSafeIconUrl', () => {
-  it('accepts https URLs and rejects http, private hosts, and invalid URLs', () => {
+  it('accepts https URLs and rejects http, private IPv4/IPv6/CGNAT, and single-label hosts', () => {
     expect(extractSafeIconUrl({ '@_src': 'https://images.example.com/a.jpg' })).toBe(
       'https://images.example.com/a.jpg',
     );
     expect(extractSafeIconUrl({ '@_src': 'http://images.example.com/a.jpg' })).toBeUndefined();
     expect(extractSafeIconUrl({ '@_src': 'https://localhost/a.jpg' })).toBeUndefined();
     expect(extractSafeIconUrl({ '@_src': 'https://192.168.1.10/a.jpg' })).toBeUndefined();
+    expect(extractSafeIconUrl({ '@_src': 'https://[::ffff:127.0.0.1]/a.jpg' })).toBeUndefined();
+    expect(extractSafeIconUrl({ '@_src': 'https://[fd00::1]/a.jpg' })).toBeUndefined();
+    expect(extractSafeIconUrl({ '@_src': 'https://[fe80::1]/a.jpg' })).toBeUndefined();
+    expect(extractSafeIconUrl({ '@_src': 'https://100.64.0.1/a.jpg' })).toBeUndefined();
+    expect(extractSafeIconUrl({ '@_src': 'https://router/a.jpg' })).toBeUndefined();
+    expect(extractSafeIconUrl({ '@_src': 'https://nas.internal/a.jpg' })).toBeUndefined();
     expect(extractSafeIconUrl({ '@_src': 'not-a-url' })).toBeUndefined();
   });
 });
@@ -98,6 +104,23 @@ describe('parseEpgXml', () => {
     expect(parsed.index.programmes).toHaveLength(20);
     expect(warnSpy).toHaveBeenCalled();
     warnSpy.mockRestore();
+  });
+
+  it('decodes built-in XML entities and rejects DOCTYPE/ENTITY declarations', () => {
+    const entityXml = `<tv>
+      <channel id="c1"><display-name>ITV &amp; Co</display-name></channel>
+      <programme start="20261203190000 +0000" stop="20261203200000 +0000" channel="c1">
+        <title>Ant &amp; Dec&#39;s Show</title>
+        <desc>Tom &amp; Jerry &quot;Special&quot;</desc>
+      </programme>
+    </tv>`;
+    const parsed = parseEpgXml(entityXml);
+    expect(parsed.index.channels[0]?.name).toBe('ITV & Co');
+    expect(parsed.index.programmes[0]?.title).toBe("Ant & Dec's Show");
+    expect(parsed.days['2026-12-03']?.[0]?.desc).toBe('Tom & Jerry "Special"');
+
+    const dtdXml = `<!DOCTYPE tv [<!ENTITY lol "lol">]><tv></tv>`;
+    expect(() => parseEpgXml(dtdXml)).toThrow(/DOCTYPE or ENTITY/);
   });
 
   it('throws on invalid or empty XMLTV data', () => {

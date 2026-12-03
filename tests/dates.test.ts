@@ -26,10 +26,11 @@ describe('parseXmltvTimestamp', () => {
 });
 
 describe('getUkDateKey', () => {
-  it('returns YYYY-MM-DD in Europe/London during GMT and BST', () => {
+  it('returns YYYY-MM-DD in Europe/London during GMT and BST, and empty string on invalid input', () => {
     expect(getUkDateKey('2026-12-03T07:35:00.000Z')).toBe('2026-12-03');
     expect(getUkDateKey('2026-07-15T23:30:00.000Z')).toBe('2026-07-16');
     expect(getUkDateKey(new Date('2026-12-03T07:35:00.000Z'))).toBe('2026-12-03');
+    expect(getUkDateKey('invalid-date')).toBe('');
   });
 });
 
@@ -39,6 +40,7 @@ describe('formatTime12h', () => {
     expect(formatTime12h('2026-12-03T12:00:00.000Z')).toBe('12:00 pm');
     expect(formatTime12h('2026-12-03T00:15:00.000Z')).toBe('12:15 am');
     expect(formatTime12h('2026-12-03T18:05:00.000Z')).toBe('6:05 pm');
+    expect(formatTime12h('invalid-date')).toBe('');
   });
 
   it('applies BST offset in summer', () => {
@@ -58,12 +60,14 @@ describe('formatDuration', () => {
 });
 
 describe('formatDayLabel', () => {
-  it('labels Yesterday, Today, Tomorrow and standard dates in UK format', () => {
+  it('labels Yesterday, Today, Tomorrow, standard dates, and handles invalid keys safely', () => {
     const todayKey = '2026-12-03';
     expect(formatDayLabel('2026-12-02', todayKey)).toBe('Yesterday (Wed 2 Dec)');
     expect(formatDayLabel('2026-12-03', todayKey)).toBe('Today (Thu 3 Dec)');
     expect(formatDayLabel('2026-12-04', todayKey)).toBe('Tomorrow (Fri 4 Dec)');
     expect(formatDayLabel('2026-12-05', todayKey)).toBe('Sat 5 Dec');
+    expect(formatDayLabel('not-a-date', todayKey)).toBe('not-a-date');
+    expect(formatDayLabel('2026-12-05', 'bad-today')).toBe('Sat 5 Dec');
   });
 });
 

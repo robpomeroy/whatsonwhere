@@ -62,14 +62,18 @@ const RADIO_PATTERNS: RegExp[] = [
 
 const PRIVATE_HOST_PATTERNS: RegExp[] = [
   /^localhost$/i,
+  /\.localhost$/i,
   /^127\./,
   /^10\./,
   /^192\.168\./,
   /^169\.254\./,
   /^172\.(1[6-9]|2\d|3[01])\./,
+  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
   /^0\.0\.0\.0$/,
-  /^\[::1?\]$/,
+  /^\[(::1?|::ffff:.*|fc[0-9a-f]{0,2}:.*|fd[0-9a-f]{0,2}:.*|fe[89ab][0-9a-f]:.*)\]$/i,
   /\.local$/i,
+  /\.internal$/i,
+  /\.home\.arpa$/i,
 ];
 
 /**
@@ -88,15 +92,21 @@ function asArray<T>(value: T | T[] | undefined): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
+function decodeNumericEntities(text: string): string {
+  return text
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16)));
+}
+
 function extractText(
   value: string | XmlTextNode | Array<string | XmlTextNode> | undefined,
 ): string | undefined {
   for (const item of asArray(value)) {
     if (typeof item === 'string') {
-      const trimmed = item.trim();
+      const trimmed = decodeNumericEntities(item.trim());
       if (trimmed) return trimmed;
     } else if (item && item['#text'] !== undefined) {
-      const trimmed = String(item['#text']).trim();
+      const trimmed = decodeNumericEntities(String(item['#text']).trim());
       if (trimmed) return trimmed;
     }
   }
@@ -115,7 +125,9 @@ export function extractSafeIconUrl(
     try {
       const parsed = new URL(raw);
       if (parsed.protocol !== 'https:') continue;
-      if (PRIVATE_HOST_PATTERNS.some((pattern) => pattern.test(parsed.hostname))) continue;
+      const host = parsed.hostname;
+      if (!host.startsWith('[') && !host.includes('.')) continue;
+      if (PRIVATE_HOST_PATTERNS.some((pattern) => pattern.test(host))) continue;
       return parsed.href;
     } catch {
       continue;
@@ -171,13 +183,19 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
   if (!xmlContent.trim()) {
     throw new Error('EPG XML content is empty.');
   }
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(xmlContent)) {
+    throw new Error('EPG XML contains disallowed DOCTYPE or ENTITY declarations.');
+  }
 
   const parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: '@_',
     trimValues: true,
     parseTagValue: false,
-    processEntities: false,
+    processEntities: {
+      enabled: true,
+      maxTotalExpansions: 100_000,
+    },
   });
 
   const parsed = parser.parse(xmlContent) as {

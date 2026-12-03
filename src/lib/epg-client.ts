@@ -9,12 +9,33 @@ function joinBase(baseUrl: string, relativePath: string): string {
 export function isValidEpgIndex(value: unknown): value is EpgIndex {
   if (!value || typeof value !== 'object') return false;
   const obj = value as Record<string, unknown>;
-  return (
-    typeof obj.generatedAt === 'string' &&
-    Array.isArray(obj.dates) &&
-    Array.isArray(obj.channels) &&
-    Array.isArray(obj.programmes)
+  if (
+    typeof obj.generatedAt !== 'string' ||
+    !Array.isArray(obj.dates) ||
+    !Array.isArray(obj.channels) ||
+    !Array.isArray(obj.programmes)
+  ) {
+    return false;
+  }
+
+  const validDates = obj.dates.every((d) => typeof d === 'string');
+  const validChannels = obj.channels.every(
+    (c) =>
+      c &&
+      typeof c === 'object' &&
+      typeof (c as Record<string, unknown>).id === 'string' &&
+      typeof (c as Record<string, unknown>).name === 'string',
   );
+  const validProgrammes = obj.programmes.every(
+    (p) =>
+      p &&
+      typeof p === 'object' &&
+      typeof (p as Record<string, unknown>).title === 'string' &&
+      Array.isArray((p as Record<string, unknown>).channels) &&
+      Array.isArray((p as Record<string, unknown>).dates),
+  );
+
+  return validDates && validChannels && validProgrammes;
 }
 
 export function isValidBroadcastArray(value: unknown): value is BroadcastRecord[] {
@@ -39,6 +60,10 @@ export class EpgClient {
   constructor(baseUrl: string, fetchFn: typeof fetch = fetch) {
     this.baseUrl = baseUrl;
     this.fetchFn = fetchFn;
+  }
+
+  clearCache(): void {
+    this.dayCache.clear();
   }
 
   async loadIndex(): Promise<EpgIndex> {

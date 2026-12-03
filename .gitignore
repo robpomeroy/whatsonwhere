@@ -2,6 +2,7 @@ node_modules/
 dist/
 .qa-dist/
 .qa-public/
+.epg-stage/
 .astro/
 coverage/
 public/data/

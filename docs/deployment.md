@@ -111,4 +111,4 @@ To ensure returning visitors always see fresh daily schedules and strong browser
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
-  - `Content-Security-Policy: default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self'`
+  - `Content-Security-Policy: default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`

@@ -1,26 +1,21 @@
-import {
-  formatDayLabel,
-  formatDuration,
-  formatTime12h,
-  formatUpdatedAt,
-  getUkDateKey,
-} from './dates.ts';
+import { formatDayLabel, formatUpdatedAt, getUkDateKey } from './dates.ts';
+import { renderDayTabs } from './day-tabs.ts';
 import { EpgClient } from './epg-client.ts';
-import {
-  filterBroadcasts,
-  findNextAvailableDateKey,
-  getBroadcastStatus,
-  getProgrammeDateKeys,
-  searchProgrammes,
-} from './filter.ts';
+import { filterBroadcasts, getProgrammeDateKeys, searchProgrammes } from './filter.ts';
+import { createBroadcastCard, renderEmptyMatches, renderLoadError } from './results-view.ts';
 import { loadSavedChannels, loadSavedProgramme, saveChannels, saveProgramme } from './storage.ts';
-import type { BroadcastRecord, EpgIndex } from './types.ts';
+import type { EpgIndex } from './types.ts';
 
 export interface AppOptions {
   baseUrl?: string;
   fetchFn?: typeof fetch;
   now?: () => Date;
   storage?: Storage;
+  signal?: AbortSignal;
+}
+
+export interface AppController {
+  destroy: () => void;
 }
 
 const MAX_DROPDOWN_OPTIONS = 80;
@@ -28,24 +23,24 @@ const MAX_DROPDOWN_OPTIONS = 80;
 export async function initApp(
   root: Document | HTMLElement,
   options: AppOptions = {},
-): Promise<void> {
+): Promise<AppController> {
   const baseUrl = options.baseUrl ?? '/';
   const fetchFn = options.fetchFn ?? fetch;
   const nowFn = options.now ?? (() => new Date());
   const storage = options.storage;
   const client = new EpgClient(baseUrl, fetchFn);
+  const noopController: AppController = { destroy: () => {} };
 
   const programmeInput = root.querySelector<HTMLInputElement>('#programme-search');
   const programmeClearBtn = root.querySelector<HTMLButtonElement>('#programme-clear');
   const programmeListbox = root.querySelector<HTMLUListElement>('#programme-listbox');
   const programmeFilterHint = root.querySelector<HTMLElement>('#programme-filter-hint');
-
   const channelInput = root.querySelector<HTMLInputElement>('#channel-search');
   const channelClearBtn = root.querySelector<HTMLButtonElement>('#channel-clear');
   const channelChipsEl = root.querySelector<HTMLElement>('#channel-chips');
   const channelListEl = root.querySelector<HTMLElement>('#channel-list');
-
   const dayTabsEl = root.querySelector<HTMLElement>('#day-tabs');
+  const resultsPanelEl = root.querySelector<HTMLElement>('#results-panel');
   const staleNoticeEl = root.querySelector<HTMLElement>('#stale-notice');
   const resultsSummaryEl = root.querySelector<HTMLElement>('#results-summary');
   const resultsListEl = root.querySelector<HTMLElement>('#results-list');
@@ -66,7 +61,7 @@ export async function initApp(
     !resultsListEl ||
     !updatedAtEl
   ) {
-    return;
+    return noopController;
   }
 
   let index: EpgIndex;
@@ -81,21 +76,24 @@ export async function initApp(
     p.textContent = 'Could not load TV listings. Please try again later.';
     msg.append(p);
     resultsListEl.append(msg);
-    return;
+    return noopController;
   }
 
-  const programmeIndexByTitle = new Map<string, number>();
-  index.programmes.forEach((p, idx) => programmeIndexByTitle.set(p.title, idx));
+  let programmeIndexByTitle = new Map<string, number>();
+  function rebuildProgrammeIndex(): void {
+    programmeIndexByTitle = new Map();
+    index.programmes.forEach((p, idx) => programmeIndexByTitle.set(p.title, idx));
+  }
+  rebuildProgrammeIndex();
 
   let todayKey = getUkDateKey(nowFn());
-  const hasToday = index.dates.includes(todayKey);
-  const defaultDay = hasToday ? todayKey : (index.dates[0] ?? 'all');
+  let selectedDay = index.dates.includes(todayKey) ? todayKey : (index.dates[0] ?? 'all');
 
   function updateStaleNotice(): void {
-    const currentHasToday = index.dates.includes(todayKey);
-    if (!currentHasToday && index.dates.length > 0) {
+    if (!index.dates.includes(todayKey) && index.dates.length > 0) {
       staleNoticeEl!.hidden = false;
-      staleNoticeEl!.textContent = `Today's date is not in this schedule. Showing ${formatDayLabel(selectedDay === 'all' ? (index.dates[0] ?? todayKey) : selectedDay, todayKey)} instead (last updated ${formatUpdatedAt(index.generatedAt)}).`;
+      const shownKey = selectedDay === 'all' ? (index.dates[0] ?? todayKey) : selectedDay;
+      staleNoticeEl!.textContent = `Today's date is not in this schedule. Showing ${formatDayLabel(shownKey, todayKey)} instead (last updated ${formatUpdatedAt(index.generatedAt)}).`;
     } else {
       staleNoticeEl!.hidden = true;
     }
@@ -108,7 +106,6 @@ export async function initApp(
     validChannelIds.has(id),
   );
   let selectedProgramme: string | null = loadSavedProgramme(storage);
-  let selectedDay: string = defaultDay; // Never memorised between visits.
   let activeOptionIndex = -1;
   let isListboxOpen = false;
   let renderToken = 0;
@@ -117,7 +114,6 @@ export async function initApp(
     programmeInput.value = selectedProgramme;
   }
 
-  // Build channel list DOM nodes once to preserve keyboard focus and scroll position.
   const channelRows: Array<{
     id: string;
     nameLower: string;
@@ -141,7 +137,6 @@ export async function initApp(
       checkbox.type = 'checkbox';
       checkbox.checked = selectedChannelIds.includes(ch.id);
       checkbox.addEventListener('change', () => toggleChannel(ch.id));
-
       label.append(checkbox);
 
       if (ch.icon) {
@@ -209,16 +204,40 @@ export async function initApp(
     }
   }
 
+  function refreshDayTabs(): void {
+    renderDayTabs({
+      container: dayTabsEl!,
+      resultsPanel: resultsPanelEl,
+      index,
+      todayKey,
+      selectedDay,
+      selectedProgramme,
+      selectedChannelIds,
+      onSelectDay: (dayKey) => {
+        selectedDay = dayKey;
+        refreshDayTabs();
+        void renderResults();
+      },
+    });
+  }
+
   function toggleChannel(channelId: string): void {
-    if (selectedChannelIds.includes(channelId)) {
-      selectedChannelIds = selectedChannelIds.filter((id) => id !== channelId);
-    } else {
-      selectedChannelIds = [...selectedChannelIds, channelId];
-    }
+    selectedChannelIds = selectedChannelIds.includes(channelId)
+      ? selectedChannelIds.filter((id) => id !== channelId)
+      : [...selectedChannelIds, channelId];
     saveChannels(selectedChannelIds, storage);
     syncChannelControls();
     renderProgrammeOptions();
-    renderDayTabs();
+    refreshDayTabs();
+    void renderResults();
+  }
+
+  function clearChannels(): void {
+    selectedChannelIds = [];
+    saveChannels([], storage);
+    syncChannelControls();
+    renderProgrammeOptions();
+    refreshDayTabs();
     void renderResults();
   }
 
@@ -243,13 +262,13 @@ export async function initApp(
     programmeInput!.value = title ?? '';
     programmeClearBtn!.hidden = !title;
     closeListbox();
-    renderDayTabs();
+    refreshDayTabs();
     void renderResults();
   }
 
   function updateActiveOptionInPlace(): void {
-    const options = programmeListbox!.querySelectorAll<HTMLLIElement>('.listbox-option');
-    options.forEach((opt, idx) => {
+    const optionsList = programmeListbox!.querySelectorAll<HTMLLIElement>('.listbox-option');
+    optionsList.forEach((opt, idx) => {
       const isActive = idx === activeOptionIndex;
       opt.classList.toggle('is-active', isActive);
       if (isActive) {
@@ -263,14 +282,12 @@ export async function initApp(
     const query = programmeInput!.value === selectedProgramme ? '' : programmeInput!.value;
     const matches = searchProgrammes(index, query, selectedChannelIds);
 
-    if (selectedChannelIds.length > 0) {
-      programmeFilterHint!.textContent = `Showing programmes on ${selectedChannelIds.length} selected channel${selectedChannelIds.length === 1 ? '' : 's'}.`;
-    } else {
-      programmeFilterHint!.textContent = 'Searching all Freeview TV channels.';
-    }
+    programmeFilterHint!.textContent =
+      selectedChannelIds.length > 0
+        ? `Showing programmes on ${selectedChannelIds.length} selected channel${selectedChannelIds.length === 1 ? '' : 's'}.`
+        : 'Searching all Freeview TV channels.';
 
     programmeClearBtn!.hidden = !programmeInput!.value && !selectedProgramme;
-
     if (!isListboxOpen) return;
 
     programmeListbox!.replaceChildren();
@@ -303,7 +320,6 @@ export async function initApp(
         e.preventDefault();
         selectProgramme(prog.title);
       });
-
       programmeListbox!.append(li);
     });
 
@@ -313,263 +329,6 @@ export async function initApp(
       moreLi.textContent = `Showing first ${MAX_DROPDOWN_OPTIONS} of ${matches.length} programmes — type to narrow results.`;
       programmeListbox!.append(moreLi);
     }
-  }
-
-  function renderDayTabs(): void {
-    dayTabsEl!.replaceChildren();
-    const programmeDates = selectedProgramme
-      ? new Set(getProgrammeDateKeys(index, selectedProgramme, selectedChannelIds))
-      : new Set<string>();
-
-    const items: Array<{ key: string; label: string; hasMatch: boolean }> = index.dates.map(
-      (dateKey) => ({
-        key: dateKey,
-        label: formatDayLabel(dateKey, todayKey),
-        hasMatch: programmeDates.has(dateKey),
-      }),
-    );
-    items.push({
-      key: 'all',
-      label: 'All days',
-      hasMatch: programmeDates.size > 0,
-    });
-
-    items.forEach((item, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'day-tab';
-      btn.setAttribute('role', 'tab');
-      const isSelected = selectedDay === item.key;
-      btn.setAttribute('aria-selected', String(isSelected));
-      btn.setAttribute('tabindex', isSelected ? '0' : '-1');
-      btn.textContent = item.label;
-
-      if (selectedProgramme && item.hasMatch) {
-        const dot = document.createElement('span');
-        dot.className = 'day-dot';
-        dot.setAttribute('aria-hidden', 'true');
-        btn.append(dot);
-      }
-
-      btn.addEventListener('click', () => {
-        selectedDay = item.key;
-        renderDayTabs();
-        void renderResults();
-      });
-
-      btn.addEventListener('keydown', (e) => {
-        let nextIdx: number | null = null;
-        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % items.length;
-        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + items.length) % items.length;
-        else if (e.key === 'Home') nextIdx = 0;
-        else if (e.key === 'End') nextIdx = items.length - 1;
-
-        if (nextIdx !== null) {
-          e.preventDefault();
-          const nextItem = items[nextIdx];
-          if (!nextItem) return;
-          selectedDay = nextItem.key;
-          renderDayTabs();
-          const tabs = dayTabsEl!.querySelectorAll<HTMLButtonElement>('.day-tab');
-          tabs[nextIdx]?.focus();
-          void renderResults();
-        }
-      });
-
-      dayTabsEl!.append(btn);
-    });
-  }
-
-  function createBroadcastCard(record: BroadcastRecord, now: Date): HTMLElement {
-    const article = document.createElement('article');
-    article.className = 'broadcast-card';
-
-    const status = getBroadcastStatus(record.start, record.stop, now);
-    if (status === 'finished') {
-      article.classList.add('is-finished');
-    }
-
-    if (record.icon) {
-      const img = document.createElement('img');
-      img.src = record.icon;
-      img.alt = record.subTitle
-        ? `${selectedProgramme} — ${record.subTitle}`
-        : (selectedProgramme ?? 'Programme image');
-      img.loading = 'lazy';
-      img.decoding = 'async';
-      img.setAttribute('referrerpolicy', 'no-referrer');
-      img.addEventListener('error', () => {
-        img.remove();
-      });
-      article.append(img);
-    }
-
-    const body = document.createElement('div');
-
-    const header = document.createElement('header');
-    header.className = 'broadcast-header';
-
-    const timeEl = document.createElement('p');
-    timeEl.className = 'broadcast-time';
-    timeEl.textContent = `${formatTime12h(record.start)} – ${formatTime12h(record.stop)}`;
-
-    const durationEl = document.createElement('span');
-    durationEl.className = 'broadcast-duration';
-    durationEl.textContent = formatDuration(record.start, record.stop);
-
-    header.append(timeEl, durationEl);
-
-    if (status === 'on-now' || status === 'finished') {
-      const badge = document.createElement('span');
-      badge.className = status === 'on-now' ? 'status-badge is-on-now' : 'status-badge';
-      badge.textContent = status === 'on-now' ? 'On now' : 'Finished';
-      header.append(badge);
-    }
-
-    body.append(header);
-
-    const channel = index.channels[record.c];
-    if (channel) {
-      const channelMeta = document.createElement('div');
-      channelMeta.className = 'channel-meta';
-
-      if (channel.icon) {
-        const logo = document.createElement('img');
-        logo.src = channel.icon;
-        logo.alt = '';
-        logo.className = 'channel-logo';
-        logo.loading = 'lazy';
-        logo.decoding = 'async';
-        logo.setAttribute('referrerpolicy', 'no-referrer');
-        logo.addEventListener('error', () => {
-          logo.remove();
-        });
-        channelMeta.append(logo);
-      }
-
-      const chName = document.createElement('span');
-      chName.textContent = channel.name;
-      channelMeta.append(chName);
-      body.append(channelMeta);
-    }
-
-    if (record.subTitle || record.episode) {
-      const epEl = document.createElement('p');
-      epEl.className = 'episode-title';
-      epEl.textContent = [record.episode, record.subTitle].filter(Boolean).join(' · ');
-      body.append(epEl);
-    }
-
-    if (record.desc) {
-      const descEl = document.createElement('p');
-      descEl.className = 'episode-desc';
-      descEl.textContent = record.desc;
-      body.append(descEl);
-    }
-
-    article.append(body);
-    return article;
-  }
-
-  function renderLoadError(): void {
-    resultsSummaryEl!.textContent = 'Could not load TV listings for this day.';
-    resultsListEl!.replaceChildren();
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    const p = document.createElement('p');
-    p.textContent =
-      'There was a problem loading the schedule. Please check your connection and try again.';
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-secondary';
-    retryBtn.textContent = 'Retry';
-    retryBtn.addEventListener('click', () => void renderResults());
-    empty.append(p, retryBtn);
-    resultsListEl!.append(empty);
-  }
-
-  function renderEmptyMatches(programmeExists: boolean): void {
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    const p = document.createElement('p');
-
-    if (!programmeExists) {
-      p.textContent = `${selectedProgramme} has no upcoming broadcasts in this schedule.`;
-      empty.append(p);
-      const clearProgBtn = document.createElement('button');
-      clearProgBtn.type = 'button';
-      clearProgBtn.className = 'btn-secondary';
-      clearProgBtn.textContent = 'Choose another programme';
-      clearProgBtn.addEventListener('click', () => {
-        selectProgramme(null);
-        programmeInput!.focus();
-      });
-      empty.append(clearProgBtn);
-      resultsListEl!.append(empty);
-      return;
-    }
-
-    p.textContent =
-      selectedChannelIds.length > 0
-        ? `No broadcasts of ${selectedProgramme} match your selected day and channel filter.`
-        : `No broadcasts of ${selectedProgramme} are scheduled on this day.`;
-    empty.append(p);
-
-    const actions = document.createElement('div');
-    actions.className = 'empty-actions';
-
-    if (selectedDay !== 'all') {
-      const availableDates = getProgrammeDateKeys(
-        index,
-        selectedProgramme ?? '',
-        selectedChannelIds,
-      );
-      const nextDate = findNextAvailableDateKey(availableDates, selectedDay);
-      if (nextDate && nextDate !== selectedDay) {
-        const jumpBtn = document.createElement('button');
-        jumpBtn.type = 'button';
-        jumpBtn.className = 'btn-secondary';
-        jumpBtn.textContent = `Jump to ${formatDayLabel(nextDate, todayKey)}`;
-        jumpBtn.addEventListener('click', () => {
-          selectedDay = nextDate;
-          renderDayTabs();
-          void renderResults();
-        });
-        actions.append(jumpBtn);
-      }
-
-      if (availableDates.length > 0) {
-        const allDaysBtn = document.createElement('button');
-        allDaysBtn.type = 'button';
-        allDaysBtn.className = 'btn-secondary';
-        allDaysBtn.textContent = 'View all days';
-        allDaysBtn.addEventListener('click', () => {
-          selectedDay = 'all';
-          renderDayTabs();
-          void renderResults();
-        });
-        actions.append(allDaysBtn);
-      }
-    }
-
-    if (selectedChannelIds.length > 0) {
-      const clearChBtn = document.createElement('button');
-      clearChBtn.type = 'button';
-      clearChBtn.className = 'btn-secondary';
-      clearChBtn.textContent = 'Clear channel filter';
-      clearChBtn.addEventListener('click', () => {
-        selectedChannelIds = [];
-        saveChannels([], storage);
-        syncChannelControls();
-        renderProgrammeOptions();
-        renderDayTabs();
-        void renderResults();
-      });
-      actions.append(clearChBtn);
-    }
-
-    empty.append(actions);
-    resultsListEl!.append(empty);
   }
 
   async function renderResults(): Promise<void> {
@@ -591,7 +350,25 @@ export async function initApp(
     if (programmeIdx === undefined) {
       resultsSummaryEl!.textContent = `${selectedProgramme} is not in this week's schedule.`;
       resultsListEl!.replaceChildren();
-      renderEmptyMatches(false);
+      renderEmptyMatches({
+        listEl: resultsListEl!,
+        index,
+        todayKey,
+        selectedProgramme,
+        selectedDay,
+        selectedChannelIds,
+        programmeExists: false,
+        onChooseAnother: () => {
+          selectProgramme(null);
+          programmeInput!.focus();
+        },
+        onSelectDay: (d) => {
+          selectedDay = d;
+          refreshDayTabs();
+          void renderResults();
+        },
+        onClearChannels: clearChannels,
+      });
       return;
     }
 
@@ -604,7 +381,7 @@ export async function initApp(
       await Promise.all(daysToFetch.map((d) => client.loadDay(d, index.generatedAt)));
     } catch {
       if (myToken !== renderToken) return;
-      renderLoadError();
+      renderLoadError(resultsSummaryEl!, resultsListEl!, () => void renderResults());
       return;
     }
 
@@ -634,16 +411,30 @@ export async function initApp(
         const groupList = document.createElement('div');
         groupList.className = 'broadcast-list';
         for (const rec of dayRecords) {
-          groupList.append(createBroadcastCard(rec, now));
+          groupList.append(createBroadcastCard(rec, index, selectedProgramme, now));
         }
         fragment.append(groupList);
       }
 
       resultsSummaryEl!.textContent = `${totalCount} ${totalCount === 1 ? 'episode' : 'episodes'} of ${selectedProgramme} across all days`;
       resultsListEl!.replaceChildren();
-
       if (totalCount === 0) {
-        renderEmptyMatches(true);
+        renderEmptyMatches({
+          listEl: resultsListEl!,
+          index,
+          todayKey,
+          selectedProgramme,
+          selectedDay,
+          selectedChannelIds,
+          programmeExists: true,
+          onChooseAnother: () => selectProgramme(null),
+          onSelectDay: (d) => {
+            selectedDay = d;
+            refreshDayTabs();
+            void renderResults();
+          },
+          onClearChannels: clearChannels,
+        });
       } else {
         resultsListEl!.append(fragment);
       }
@@ -662,14 +453,29 @@ export async function initApp(
     resultsListEl!.replaceChildren();
 
     if (dayRecords.length === 0) {
-      renderEmptyMatches(true);
+      renderEmptyMatches({
+        listEl: resultsListEl!,
+        index,
+        todayKey,
+        selectedProgramme,
+        selectedDay,
+        selectedChannelIds,
+        programmeExists: true,
+        onChooseAnother: () => selectProgramme(null),
+        onSelectDay: (d) => {
+          selectedDay = d;
+          refreshDayTabs();
+          void renderResults();
+        },
+        onClearChannels: clearChannels,
+      });
       return;
     }
 
     const list = document.createElement('div');
     list.className = 'broadcast-list';
     for (const rec of dayRecords) {
-      list.append(createBroadcastCard(rec, now));
+      list.append(createBroadcastCard(rec, index, selectedProgramme, now));
     }
     resultsListEl!.append(list);
   }
@@ -679,9 +485,7 @@ export async function initApp(
     activeOptionIndex = -1;
     openListbox();
   });
-  programmeInput.addEventListener('blur', () => {
-    closeListbox();
-  });
+  programmeInput.addEventListener('blur', () => closeListbox());
 
   programmeInput.addEventListener('keydown', (e) => {
     const optionsList = programmeListbox.querySelectorAll<HTMLLIElement>('.listbox-option');
@@ -707,9 +511,7 @@ export async function initApp(
         programmeInput.value.trim() !== '' && programmeInput.value !== selectedProgramme;
       const target = optionsList[activeOptionIndex] ?? (hasTypedQuery ? optionsList[0] : undefined);
       const text = target?.textContent;
-      if (text) {
-        selectProgramme(text);
-      }
+      if (text) selectProgramme(text);
     } else if (e.key === 'Escape') {
       closeListbox();
     }
@@ -720,36 +522,55 @@ export async function initApp(
     programmeInput.focus();
   });
 
-  channelInput.addEventListener('input', () => {
-    syncChannelControls();
-  });
+  channelInput.addEventListener('input', () => syncChannelControls());
+  channelClearBtn.addEventListener('click', clearChannels);
 
-  channelClearBtn.addEventListener('click', () => {
-    selectedChannelIds = [];
-    saveChannels([], storage);
-    syncChannelControls();
-    renderProgrammeOptions();
-    renderDayTabs();
+  const onVisibilityChange = (): void => {
+    if (document.visibilityState !== 'visible') return;
+    const newTodayKey = getUkDateKey(nowFn());
+    if (newTodayKey !== todayKey) {
+      const prevTodayKey = todayKey;
+      todayKey = newTodayKey;
+      void (async () => {
+        try {
+          const freshIndex = await client.loadIndex();
+          if (freshIndex.generatedAt !== index.generatedAt) {
+            index = freshIndex;
+            client.clearCache();
+            rebuildProgrammeIndex();
+            updatedAtEl!.textContent = `Schedule last updated: ${formatUpdatedAt(index.generatedAt)}`;
+          }
+        } catch {
+          // Keep existing index if offline.
+        }
+        if (selectedDay === prevTodayKey && index.dates.includes(newTodayKey)) {
+          selectedDay = newTodayKey;
+        }
+        updateStaleNotice();
+        refreshDayTabs();
+        void renderResults();
+      })();
+      return;
+    }
     void renderResults();
-  });
+  };
 
   if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible') return;
-      const newTodayKey = getUkDateKey(nowFn());
-      if (newTodayKey !== todayKey) {
-        todayKey = newTodayKey;
-        updateStaleNotice();
-        renderDayTabs();
-      }
-      void renderResults();
-    });
+    document.addEventListener('visibilitychange', onVisibilityChange, { signal: options.signal });
   }
 
   buildChannelListOnce();
   syncChannelControls();
   renderProgrammeOptions();
   updateStaleNotice();
-  renderDayTabs();
+  refreshDayTabs();
   await renderResults();
+
+  return {
+    destroy: () => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    },
+  };
 }

@@ -18,22 +18,21 @@ function runStep(label, args, extraEnv = {}) {
   });
 
   if (result.status !== 0) {
-    console.error(`\n[QA FAILED] ${label}`);
-    process.exit(result.status ?? 1);
+    throw new Error(`[QA FAILED] ${label} (exit code ${result.status ?? 1})`);
   }
 }
-
-runStep('Type check (astro check & tsc)', ['run', 'typecheck']);
-runStep('JavaScript / TypeScript / Astro lint', ['run', 'lint:js']);
-runStep('CSS lint', ['run', 'lint:css']);
-runStep('Formatting check', ['run', 'format:check']);
-runStep('Tests & coverage', ['run', 'test:coverage']);
 
 const fixturePath = path.resolve('tests/fixtures/sample-epg.xml');
 const qaPublicDir = path.resolve('.qa-public');
 const qaDistDir = path.resolve('.qa-dist');
 
 try {
+  runStep('Type check (astro check & tsc)', ['run', 'typecheck']);
+  runStep('JavaScript / TypeScript / Astro lint', ['run', 'lint:js']);
+  runStep('CSS lint', ['run', 'lint:css']);
+  runStep('Formatting check', ['run', 'format:check']);
+  runStep('Tests & coverage', ['run', 'test:coverage']);
+
   if (existsSync(fixturePath) && existsSync(path.resolve('scripts/fetch-epg.mjs'))) {
     runStep('Generate EPG data from fixture', [
       'run',
@@ -49,6 +48,11 @@ try {
     ASTRO_OUT_DIR: '.qa-dist',
     ASTRO_PUBLIC_DIR: '.qa-public',
   });
+
+  console.log('\n[QA PASSED] All checks succeeded.');
+} catch (error) {
+  console.error(`\n${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
 } finally {
   if (existsSync(qaDistDir)) {
     rmSync(qaDistDir, { recursive: true, force: true });
@@ -57,5 +61,3 @@ try {
     rmSync(qaPublicDir, { recursive: true, force: true });
   }
 }
-
-console.log('\n[QA PASSED] All checks succeeded.');

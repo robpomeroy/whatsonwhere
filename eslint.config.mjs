@@ -8,6 +8,7 @@ export default [
       'dist/',
       '.qa-dist/',
       '.qa-public/',
+      '.epg-stage/',
       '.astro/',
       'node_modules/',
       'coverage/',
@@ -32,7 +33,7 @@ export default [
     },
   },
   {
-    files: ['scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs', 'src/lib/epg-fetcher.ts'],
     languageOptions: {
       globals: {
         Buffer: 'readonly',

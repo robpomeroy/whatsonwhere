@@ -76,10 +76,13 @@ export function parseXmltvTimestamp(raw: string): string {
  */
 export function getUkDateKey(input: string | Date): string {
   const date = typeof input === 'string' ? new Date(input) : input;
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
   const parts = ukDatePartsFormatter.formatToParts(date);
-  const year = parts.find((p) => p.type === 'year')?.value ?? '0000';
-  const month = parts.find((p) => p.type === 'month')?.value ?? '00';
-  const day = parts.find((p) => p.type === 'day')?.value ?? '00';
+  const year = parts.find((p) => p.type === 'year')!.value;
+  const month = parts.find((p) => p.type === 'month')!.value;
+  const day = parts.find((p) => p.type === 'day')!.value;
   return `${year}-${month}-${day}`;
 }
 
@@ -88,9 +91,12 @@ export function getUkDateKey(input: string | Date): string {
  */
 export function formatTime12h(isoString: string): string {
   const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
   const parts = ukTimePartsFormatter.formatToParts(date);
-  const hour24 = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
-  const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
+  const hour24 = Number(parts.find((p) => p.type === 'hour')!.value);
+  const minute = parts.find((p) => p.type === 'minute')!.value;
   const period = hour24 >= 12 ? 'pm' : 'am';
   const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
   return `${hour12}:${minute} ${period}`;
@@ -122,7 +128,7 @@ export function formatDuration(startIso: string, stopIso: string): string {
 
 function addDaysToDateKey(dateKey: string, deltaDays: number): string {
   const [y, m, d] = dateKey.split('-').map(Number);
-  const utc = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, (d ?? 1) + deltaDays));
+  const utc = new Date(Date.UTC(y!, m! - 1, d! + deltaDays));
   return utc.toISOString().slice(0, 10);
 }
 
@@ -130,18 +136,26 @@ function addDaysToDateKey(dateKey: string, deltaDays: number): string {
  * Formats a YYYY-MM-DD date key with day name and Yesterday/Today/Tomorrow where applicable.
  */
 export function formatDayLabel(dateKey: string, todayKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const noonUtc = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1, 12, 0, 0));
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) {
+    return dateKey;
+  }
+  const noonUtc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12));
+  if (Number.isNaN(noonUtc.getTime())) {
+    return dateKey;
+  }
   const shortDate = ukShortDateFormatter.format(noonUtc).replace(',', '');
 
   if (dateKey === todayKey) {
     return `Today (${shortDate})`;
   }
-  if (dateKey === addDaysToDateKey(todayKey, -1)) {
-    return `Yesterday (${shortDate})`;
-  }
-  if (dateKey === addDaysToDateKey(todayKey, 1)) {
-    return `Tomorrow (${shortDate})`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(todayKey)) {
+    if (dateKey === addDaysToDateKey(todayKey, -1)) {
+      return `Yesterday (${shortDate})`;
+    }
+    if (dateKey === addDaysToDateKey(todayKey, 1)) {
+      return `Tomorrow (${shortDate})`;
+    }
   }
   return shortDate;
 }

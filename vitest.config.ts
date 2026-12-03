@@ -8,6 +8,7 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/lib/**/*.ts'],
       thresholds: {
+        perFile: true,
         statements: 85,
         branches: 85,
         functions: 85,

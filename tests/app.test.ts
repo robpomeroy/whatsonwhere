@@ -38,9 +38,11 @@ function mountShell(): void {
 
       <div id="day-tabs" role="tablist"></div>
 
-      <p id="stale-notice" hidden></p>
-      <p id="results-summary"></p>
-      <div id="results-list"></div>
+      <section id="results-panel" role="tabpanel">
+        <p id="stale-notice" hidden></p>
+        <p id="results-summary"></p>
+        <div id="results-list"></div>
+      </section>
     </main>
     <footer><span id="schedule-updated"></span></footer>
   `;
@@ -64,6 +66,21 @@ describe('EpgClient', () => {
         new Response(JSON.stringify({ invalid: true }), { status: 200 })) as typeof fetch,
     );
     await expect(badIndexClient.loadIndex()).rejects.toThrow(/Invalid EPG index/);
+
+    const shallowBadIndexClient = new EpgClient(
+      '/',
+      (async () =>
+        new Response(
+          JSON.stringify({
+            generatedAt: '2026-12-03T09:00:00.000Z',
+            dates: ['2026-12-03'],
+            channels: [{}],
+            programmes: [],
+          }),
+          { status: 200 },
+        )) as typeof fetch,
+    );
+    await expect(shallowBadIndexClient.loadIndex()).rejects.toThrow(/Invalid EPG index/);
 
     const badDayClient = new EpgClient(
       '/',
@@ -109,6 +126,17 @@ describe('initApp UI', () => {
     const chips = document.querySelectorAll('#channel-chips .chip');
     expect(chips).toHaveLength(1);
     expect(chips[0]?.textContent).toContain('CBeebies');
+
+    // Image error handlers remove broken artwork on both broadcast card and channel logo
+    const cardImg = document.querySelector<HTMLImageElement>('.broadcast-card > img');
+    expect(cardImg).not.toBeNull();
+    cardImg?.dispatchEvent(new Event('error'));
+    expect(cardImg?.isConnected).toBe(false);
+
+    const metaLogo = document.querySelector<HTMLImageElement>('.channel-meta .channel-logo');
+    expect(metaLogo).not.toBeNull();
+    metaLogo?.dispatchEvent(new Event('error'));
+    expect(metaLogo?.isConnected).toBe(false);
   });
 
   it('switches to All days and groups broadcasts by date', async () => {
@@ -163,9 +191,27 @@ describe('initApp UI', () => {
     )!;
     nextTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
     await vi.waitFor(() => {
-      expect(document.querySelector('#results-summary')?.textContent).toContain(
-        '2026-07-15'.slice(0, 0),
+      expect(document.querySelector('#results-summary')?.textContent).toContain('Wed 15 Jul');
+      expect(document.querySelector('#results-panel')?.getAttribute('aria-labelledby')).toBe(
+        'day-tab-2026-07-15',
       );
+    });
+
+    const firstTab = document.querySelector<HTMLButtonElement>(
+      '#day-tabs .day-tab[aria-selected="true"]',
+    )!;
+    firstTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain('across all days');
+    });
+
+    const endTab = document.querySelector<HTMLButtonElement>(
+      '#day-tabs .day-tab[aria-selected="true"]',
+    )!;
+    endTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    endTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain('Tomorrow');
     });
   });
 
@@ -452,5 +498,121 @@ describe('initApp UI', () => {
     await vi.waitFor(() => {
       expect(progInput.value).toBe('Bluey');
     });
+  });
+
+  it('cancels stale out-of-order day fetches, handles image errors, and truncates >80 options', async () => {
+    const manyProgrammesIndex = {
+      ...parsed.index,
+      programmes: Array.from({ length: 85 }, (_, i) => ({
+        title: `Show ${String(i).padStart(2, '0')}`,
+        channels: [0],
+        dates: [0, 1, 2],
+      })),
+    };
+    window.localStorage.setItem('whatsonwhere:programme', 'Show 02');
+
+    let resolveSlowDay!: (res: Response) => void;
+    const slowFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/data/index.json')) {
+        return new Response(JSON.stringify(manyProgrammesIndex), { status: 200 });
+      }
+      if (url.includes('2026-12-02')) {
+        return new Promise<Response>((resolve) => {
+          resolveSlowDay = resolve;
+        });
+      }
+      return new Response(JSON.stringify(parsed.days['2026-12-03'] ?? []), { status: 200 });
+    }) as typeof fetch;
+
+    const controller = await initApp(document, {
+      fetchFn: slowFetch,
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    // Trigger slow day 2026-12-02, then immediately switch to 2026-12-04
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('#day-tabs .day-tab'));
+    tabs.find((t) => t.id === 'day-tab-2026-12-02')?.click();
+    tabs.find((t) => t.id === 'day-tab-2026-12-04')?.click();
+
+    resolveSlowDay(new Response(JSON.stringify(parsed.days['2026-12-02'] ?? []), { status: 200 }));
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain('Tomorrow');
+    });
+
+    // Truncation notice when >80 programmes match
+    const progInput = document.querySelector<HTMLInputElement>('#programme-search')!;
+    progInput.value = '';
+    progInput.dispatchEvent(new Event('focus'));
+    expect(document.querySelector('#programme-listbox')?.textContent).toContain(
+      'Showing first 80 of 85 programmes',
+    );
+
+    const chLogo = document.querySelector<HTMLImageElement>('#channel-list .channel-logo');
+    chLogo?.dispatchEvent(new Event('error'));
+    expect(chLogo?.hidden).toBe(true);
+
+    controller.destroy();
+  });
+
+  it('returns noop controller when required DOM elements are missing', async () => {
+    const controller = await initApp(document.createElement('div'));
+    expect(() => controller.destroy()).not.toThrow();
+  });
+
+  it('ignores visibilitychange when hidden and updates stale notice on All days', async () => {
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+    const controller = await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => new Date('2026-12-20T10:00:00.000Z'),
+    });
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(document.querySelector('#stale-notice')?.hasAttribute('hidden')).toBe(false);
+
+    controller.destroy();
+  });
+
+  it('reloads index and advances selectedDay across midnight on visibilitychange', async () => {
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+    let currentTime = new Date('2026-12-03T23:59:00.000Z');
+    let indexVersion = 1;
+    const baseFetch = createMockFetch();
+
+    const controller = await initApp(document, {
+      fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes('/data/index.json')) {
+          const updatedIndex = {
+            ...parsed.index,
+            generatedAt:
+              indexVersion === 1 ? '2026-12-03T09:00:00.000Z' : '2026-12-04T06:00:00.000Z',
+          };
+          return new Response(JSON.stringify(updatedIndex), { status: 200 });
+        }
+        return baseFetch(input, init);
+      }) as typeof fetch,
+      now: () => currentTime,
+    });
+
+    indexVersion = 2;
+    currentTime = new Date('2026-12-04T08:00:00.000Z');
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#schedule-updated')?.textContent).toContain('4 Dec 2026');
+      expect(document.querySelector('#results-summary')?.textContent).toContain(
+        'Today (Fri 4 Dec)',
+      );
+    });
+
+    controller.destroy();
   });
 });
