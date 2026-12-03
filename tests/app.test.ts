@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { initApp } from '../src/lib/app.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type AppController, type AppOptions, initApp } from '../src/lib/app.ts';
 import { EpgClient } from '../src/lib/epg-client.ts';
 import { parseEpgXml } from '../src/lib/epg-parser.ts';
 
@@ -168,26 +168,30 @@ describe('EpgClient', () => {
 });
 
 describe('initApp UI', () => {
+  const controllers: AppController[] = [];
+
+  async function startApp(options: AppOptions = {}): Promise<AppController> {
+    const ctrl = await initApp(document, options);
+    controllers.push(ctrl);
+    return ctrl;
+  }
+
   beforeEach(() => {
     window.localStorage.clear();
     mountShell();
   });
 
-  it('restores saved programme and channels, defaults to Today, and renders 12-hour am/pm times', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
+  afterEach(() => {
+    while (controllers.length > 0) {
+      controllers.pop()?.destroy();
+    }
+  });
 
+  it('restores saved programme and channels, defaults to Today, and renders 12-hour am/pm times', async () => {
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
     window.localStorage.setItem('whatsonwhere:channels', JSON.stringify(['cbeebies.uk']));
 
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-03T10:00:00.000Z'),
     });
@@ -218,19 +222,9 @@ describe('initApp UI', () => {
   });
 
   it('switches to All days and groups broadcasts by date', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
 
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-03T10:00:00.000Z'),
     });
@@ -256,19 +250,9 @@ describe('initApp UI', () => {
   });
 
   it('supports keyboard navigation on day tabs', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
 
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-03T10:00:00.000Z'),
     });
@@ -314,20 +298,10 @@ describe('initApp UI', () => {
   });
 
   it('shows empty state with quick actions when channel filter excludes all episodes', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
     window.localStorage.setItem('whatsonwhere:channels', JSON.stringify(['bbc1-london.uk']));
 
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-03T10:00:00.000Z'),
     });
@@ -346,7 +320,7 @@ describe('initApp UI', () => {
   it('shows a dedicated notice when a saved programme is absent from the schedule', async () => {
     window.localStorage.setItem('whatsonwhere:programme', 'Old Cancelled Show');
 
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-03T10:00:00.000Z'),
     });
@@ -365,7 +339,7 @@ describe('initApp UI', () => {
   });
 
   it('shows a stale-schedule notice when today is outside the dataset', async () => {
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-20T10:00:00.000Z'),
     });
@@ -376,7 +350,7 @@ describe('initApp UI', () => {
   });
 
   it('supports programme combobox keyboard navigation, non-overwrite on Enter, and clear button', async () => {
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-03T10:00:00.000Z'),
     });
@@ -425,19 +399,9 @@ describe('initApp UI', () => {
   });
 
   it('preserves channel checkbox DOM nodes on toggle and supports chip removal and clear all', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
 
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-03T10:00:00.000Z'),
     });
@@ -486,7 +450,7 @@ describe('initApp UI', () => {
   });
 
   it('handles index fetch failure and day fetch failure with Retry', async () => {
-    await initApp(document, {
+    await startApp({
       fetchFn: (async () => new Response('Error', { status: 500 })) as typeof fetch,
       now: () => new Date('2026-12-03T10:00:00.000Z'),
     });
@@ -496,21 +460,11 @@ describe('initApp UI', () => {
     );
 
     mountShell();
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
     let failDay = true;
     const baseFetch = createMockFetch();
 
-    await initApp(document, {
+    await startApp({
       fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
         if (String(input).includes('/data/days/') && failDay) {
           return new Response('Server Error', { status: 503 });
@@ -534,19 +488,9 @@ describe('initApp UI', () => {
   });
 
   it('supports empty-state Jump to and View all days buttons plus empty search states', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
 
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-07-15T10:00:00.000Z'),
     });
@@ -575,20 +519,10 @@ describe('initApp UI', () => {
   });
 
   it('supports View all days button in empty state and visibilitychange refresh', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
     let currentTime = new Date('2026-07-15T10:00:00.000Z');
 
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => currentTime,
     });
@@ -617,19 +551,9 @@ describe('initApp UI', () => {
   });
 
   it('renders On now badge during active broadcast and empty All days state', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
 
-    await initApp(document, {
+    await startApp({
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-03T07:38:00.000Z'),
     });
@@ -727,16 +651,6 @@ describe('initApp UI', () => {
   });
 
   it('ignores visibilitychange when hidden and updates stale notice on All days', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
     const controller = await initApp(document, {
       fetchFn: createMockFetch(),
@@ -754,16 +668,6 @@ describe('initApp UI', () => {
   });
 
   it('reloads index and advances selectedDay across midnight on visibilitychange', async () => {
-    // Aborting signal tears down active app cleanly
-    const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
-      fetchFn: createMockFetch(),
-      signal: activeAc.signal,
-      now: () => new Date('2026-12-03T10:00:00.000Z'),
-    });
-    activeAc.abort();
-    expect(() => sigCtrl.destroy()).not.toThrow();
-
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
     let currentTime = new Date('2026-12-03T23:59:00.000Z');
     let indexVersion = 1;
@@ -805,15 +709,14 @@ describe('initApp UI', () => {
   it('respects pre-aborted AbortSignal and resets expired selectedDay on fresh index reload', async () => {
     const ac = new AbortController();
     ac.abort();
-    const abortedCtrl = await initApp(document, {
+    const abortedCtrl = await startApp({
       fetchFn: createMockFetch(),
       signal: ac.signal,
     });
     expect(() => abortedCtrl.destroy()).not.toThrow();
 
-    // Aborting signal tears down active app cleanly
     const activeAc = new AbortController();
-    const sigCtrl = await initApp(document, {
+    const sigCtrl = await startApp({
       fetchFn: createMockFetch(),
       signal: activeAc.signal,
       now: () => new Date('2026-12-03T10:00:00.000Z'),
