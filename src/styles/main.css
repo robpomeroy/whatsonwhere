@@ -192,6 +192,11 @@ body {
   align-items: stretch;
 }
 
+.channel-header-row {
+  justify-content: space-between;
+  align-items: baseline;
+}
+
 .text-input {
   width: 100%;
   min-block-size: 2.75rem;
@@ -292,8 +297,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-inline-size: 1.5rem;
-  min-block-size: 1.5rem;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -409,12 +414,12 @@ body {
 }
 
 .broadcast-list {
+  container-type: inline-size;
   display: grid;
   gap: var(--space-md);
 }
 
 .broadcast-card {
-  container-type: inline-size;
   display: grid;
   grid-template-columns: 1fr;
   gap: var(--space-md);

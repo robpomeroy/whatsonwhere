@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 
 export default [
   {
-    ignores: ['dist/', '.astro/', 'node_modules/', 'coverage/', 'public/data/'],
+    ignores: ['dist/', '.qa-dist/', '.astro/', 'node_modules/', 'coverage/', 'public/data/'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -25,6 +25,12 @@ export default [
   },
   {
     files: ['scripts/**/*.mjs'],
+    languageOptions: {
+      globals: {
+        Buffer: 'readonly',
+        AbortSignal: 'readonly',
+      },
+    },
     rules: {
       'no-console': 'off',
     },

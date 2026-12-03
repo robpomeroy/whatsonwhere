@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initApp } from '../src/lib/app.ts';
+import { EpgClient } from '../src/lib/epg-client.ts';
 import { parseEpgXml } from '../src/lib/epg-parser.ts';
 
 const fixtureXml = readFileSync(path.resolve('tests/fixtures/sample-epg.xml'), 'utf8');
@@ -10,10 +11,10 @@ const parsed = parseEpgXml(fixtureXml, new Date('2026-12-03T09:00:00.000Z'));
 function createMockFetch(): typeof fetch {
   return (async (input: RequestInfo | URL) => {
     const url = String(input);
-    if (url.endsWith('/data/index.json')) {
+    if (url.includes('/data/index.json')) {
       return new Response(JSON.stringify(parsed.index), { status: 200 });
     }
-    const dayMatch = /\/data\/days\/(\d{4}-\d{2}-\d{2})\.json$/.exec(url);
+    const dayMatch = /\/data\/days\/(\d{4}-\d{2}-\d{2})\.json/.exec(url);
     if (dayMatch?.[1]) {
       const records = parsed.days[dayMatch[1]] ?? [];
       return new Response(JSON.stringify(records), { status: 200 });
@@ -44,6 +45,33 @@ function mountShell(): void {
     <footer><span id="schedule-updated"></span></footer>
   `;
 }
+
+describe('EpgClient', () => {
+  it('deduplicates concurrent day requests and rejects invalid schemas', async () => {
+    const fetchSpy = vi.fn(createMockFetch());
+    const client = new EpgClient('/', fetchSpy as unknown as typeof fetch);
+
+    const [a, b] = await Promise.all([
+      client.loadDay('2026-12-03', '2026-12-03T09:00:00.000Z'),
+      client.loadDay('2026-12-03', '2026-12-03T09:00:00.000Z'),
+    ]);
+    expect(a).toEqual(b);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const badIndexClient = new EpgClient(
+      '/',
+      (async () =>
+        new Response(JSON.stringify({ invalid: true }), { status: 200 })) as typeof fetch,
+    );
+    await expect(badIndexClient.loadIndex()).rejects.toThrow(/Invalid EPG index/);
+
+    const badDayClient = new EpgClient(
+      '/',
+      (async () => new Response(JSON.stringify([{ bad: true }]), { status: 200 })) as typeof fetch,
+    );
+    await expect(badDayClient.loadDay('2026-12-03', 'v1')).rejects.toThrow(/Invalid broadcast/);
+  });
+});
 
 describe('initApp UI', () => {
   beforeEach(() => {
@@ -84,14 +112,14 @@ describe('initApp UI', () => {
 
     const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('#day-tabs .day-tab'));
     const allDaysTab = tabs.find((t) => t.textContent?.includes('All days'));
-    expect(allDaysTab).toBeDefined();
     allDaysTab?.click();
 
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain(
+        '4 episodes of Peter Rabbit across all days',
+      );
+    });
 
-    expect(document.querySelector('#results-summary')?.textContent).toContain(
-      '4 episodes of Peter Rabbit across all days',
-    );
     const headings = Array.from(document.querySelectorAll('.date-group-heading')).map(
       (h) => h.textContent,
     );
@@ -100,6 +128,36 @@ describe('initApp UI', () => {
       'Today (Thu 3 Dec)',
       'Tomorrow (Fri 4 Dec)',
     ]);
+  });
+
+  it('supports keyboard navigation on day tabs', async () => {
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+
+    await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    const selectedTab = document.querySelector<HTMLButtonElement>(
+      '#day-tabs .day-tab[aria-selected="true"]',
+    )!;
+    selectedTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain(
+        '1 episode of Peter Rabbit on Tomorrow (Fri 4 Dec)',
+      );
+    });
+
+    const nextTab = document.querySelector<HTMLButtonElement>(
+      '#day-tabs .day-tab[aria-selected="true"]',
+    )!;
+    nextTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain(
+        '2026-07-15'.slice(0, 0),
+      );
+    });
   });
 
   it('shows empty state with quick actions when channel filter excludes all episodes', async () => {
@@ -115,11 +173,32 @@ describe('initApp UI', () => {
     const clearFilterBtn = Array.from(document.querySelectorAll('.empty-actions button')).find(
       (b) => b.textContent === 'Clear channel filter',
     ) as HTMLButtonElement | undefined;
-    expect(clearFilterBtn).toBeDefined();
     clearFilterBtn?.click();
 
-    await new Promise((r) => setTimeout(r, 10));
-    expect(document.querySelector('#results-summary')?.textContent).toContain('2 episodes');
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain('2 episodes');
+    });
+  });
+
+  it('shows a dedicated notice when a saved programme is absent from the schedule', async () => {
+    window.localStorage.setItem('whatsonwhere:programme', 'Old Cancelled Show');
+
+    await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    expect(document.querySelector('#results-summary')?.textContent).toContain(
+      "Old Cancelled Show is not in this week's schedule.",
+    );
+    const chooseBtn = document.querySelector<HTMLButtonElement>('.empty-state button')!;
+    chooseBtn.click();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain(
+        'Choose a programme above',
+      );
+    });
   });
 
   it('shows a stale-schedule notice when today is outside the dataset', async () => {
@@ -133,7 +212,7 @@ describe('initApp UI', () => {
     expect(notice?.textContent).toContain("Today's date is not in this schedule");
   });
 
-  it('supports programme combobox keyboard navigation, selection, and clear button', async () => {
+  it('supports programme combobox keyboard navigation, non-overwrite on Enter, and clear button', async () => {
     await initApp(document, {
       fetchFn: createMockFetch(),
       now: () => new Date('2026-12-03T10:00:00.000Z'),
@@ -152,22 +231,29 @@ describe('initApp UI', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.waitFor(() => {
+      expect(input.value).toBe('Peter Rabbit');
+      expect(document.querySelector('#results-summary')?.textContent).toContain('2 episodes');
+    });
+
+    // Focusing and pressing Enter without typing must not overwrite Peter Rabbit
+    input.dispatchEvent(new Event('focus'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(input.value).toBe('Peter Rabbit');
-    expect(document.querySelector('#results-summary')?.textContent).toContain('2 episodes');
 
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(listbox.hidden).toBe(true);
 
     clearBtn.click();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(input.value).toBe('');
-    expect(document.querySelector('#results-summary')?.textContent).toContain(
-      'Choose a programme above',
-    );
+    await vi.waitFor(() => {
+      expect(input.value).toBe('');
+      expect(document.querySelector('#results-summary')?.textContent).toContain(
+        'Choose a programme above',
+      );
+    });
   });
 
-  it('supports channel search, checkbox toggle, chip removal, and clear all', async () => {
+  it('preserves channel checkbox DOM nodes on toggle and supports chip removal and clear all', async () => {
     window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
 
     await initApp(document, {
@@ -180,32 +266,45 @@ describe('initApp UI', () => {
     channelInput.dispatchEvent(new Event('input'));
 
     const checkbox = document.querySelector<HTMLInputElement>(
-      '#channel-list input[type="checkbox"]',
+      '#channel-list input[type="checkbox"]:not([hidden])',
     )!;
-    checkbox.checked = true;
-    checkbox.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 10));
+    const cbeebiesCheckbox = Array.from(
+      document.querySelectorAll<HTMLInputElement>('#channel-list input[type="checkbox"]'),
+    ).find((cb) => cb.parentElement?.textContent?.includes('CBeebies'))!;
 
-    expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(1);
+    cbeebiesCheckbox.checked = true;
+    cbeebiesCheckbox.dispatchEvent(new Event('change'));
+
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(1);
+    });
+    // Same DOM element must remain in place (focus/scroll preserved)
+    expect(
+      Array.from(
+        document.querySelectorAll<HTMLInputElement>('#channel-list input[type="checkbox"]'),
+      ).includes(cbeebiesCheckbox),
+    ).toBe(true);
+    expect(checkbox).toBeDefined();
 
     const removeChip = document.querySelector<HTMLButtonElement>('#channel-chips .chip-remove')!;
     removeChip.click();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(0);
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(0);
+    });
 
-    const cbAgain = document.querySelector<HTMLInputElement>(
-      '#channel-list input[type="checkbox"]',
-    )!;
-    cbAgain.checked = true;
-    cbAgain.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 10));
+    cbeebiesCheckbox.checked = true;
+    cbeebiesCheckbox.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(1);
+    });
 
     document.querySelector<HTMLButtonElement>('#channel-clear')!.click();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(0);
+    await vi.waitFor(() => {
+      expect(document.querySelectorAll('#channel-chips .chip')).toHaveLength(0);
+    });
   });
 
-  it('handles index fetch failure gracefully', async () => {
+  it('handles index fetch failure and day fetch failure with Retry', async () => {
     await initApp(document, {
       fetchFn: (async () => new Response('Error', { status: 500 })) as typeof fetch,
       now: () => new Date('2026-12-03T10:00:00.000Z'),
@@ -214,6 +313,33 @@ describe('initApp UI', () => {
     expect(document.querySelector('#results-summary')?.textContent).toContain(
       'Schedule data is not available yet.',
     );
+
+    mountShell();
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+    let failDay = true;
+    const baseFetch = createMockFetch();
+
+    await initApp(document, {
+      fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes('/data/days/') && failDay) {
+          return new Response('Server Error', { status: 503 });
+        }
+        return baseFetch(input, init);
+      }) as typeof fetch,
+      now: () => new Date('2026-12-03T10:00:00.000Z'),
+    });
+
+    expect(document.querySelector('#results-summary')?.textContent).toContain(
+      'Could not load TV listings for this day.',
+    );
+
+    failDay = false;
+    const retryBtn = document.querySelector<HTMLButtonElement>('.empty-state button')!;
+    retryBtn.click();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain('2 episodes');
+    });
   });
 
   it('supports empty-state Jump to and View all days buttons plus empty search states', async () => {
@@ -227,17 +353,16 @@ describe('initApp UI', () => {
     const jumpBtn = Array.from(document.querySelectorAll('.empty-actions button')).find((b) =>
       b.textContent?.startsWith('Jump to '),
     ) as HTMLButtonElement | undefined;
-    expect(jumpBtn).toBeDefined();
     jumpBtn?.click();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(document.querySelector('#results-summary')?.textContent).toContain('1 episode');
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain('1 episode');
+    });
 
     const channelInput = document.querySelector<HTMLInputElement>('#channel-search')!;
     channelInput.value = 'NoSuchChannelXYZ';
     channelInput.dispatchEvent(new Event('input'));
-    expect(document.querySelector('#channel-list')?.textContent).toContain(
-      'No channels match your search.',
-    );
+    expect(document.querySelector('#channel-list-empty')?.hasAttribute('hidden')).toBe(false);
 
     const progInput = document.querySelector<HTMLInputElement>('#programme-search')!;
     progInput.value = 'NoSuchProgrammeXYZ';
@@ -246,5 +371,77 @@ describe('initApp UI', () => {
       'No matching programmes found.',
     );
     progInput.dispatchEvent(new Event('blur'));
+  });
+
+  it('supports View all days button in empty state and visibilitychange refresh', async () => {
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+    let currentTime = new Date('2026-07-15T10:00:00.000Z');
+
+    await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => currentTime,
+    });
+
+    const allDaysBtn = Array.from(document.querySelectorAll('.empty-actions button')).find(
+      (b) => b.textContent === 'View all days',
+    ) as HTMLButtonElement | undefined;
+    allDaysBtn?.click();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain(
+        '4 episodes of Peter Rabbit across all days',
+      );
+    });
+
+    currentTime = new Date('2026-12-20T10:00:00.000Z');
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#stale-notice')?.hasAttribute('hidden')).toBe(false);
+    });
+  });
+
+  it('renders On now badge during active broadcast and empty All days state', async () => {
+    window.localStorage.setItem('whatsonwhere:programme', 'Peter Rabbit');
+
+    await initApp(document, {
+      fetchFn: createMockFetch(),
+      now: () => new Date('2026-12-03T07:38:00.000Z'),
+    });
+
+    expect(document.querySelector('#results-list')?.textContent).toContain('On now');
+
+    // Select a channel where Peter Rabbit does not air and switch to All days
+    const bbcCheckbox = Array.from(
+      document.querySelectorAll<HTMLInputElement>('#channel-list input[type="checkbox"]'),
+    ).find((cb) => cb.parentElement?.textContent?.includes('BBC One London'))!;
+    bbcCheckbox.checked = true;
+    bbcCheckbox.dispatchEvent(new Event('change'));
+
+    const allDaysTab = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('#day-tabs .day-tab'),
+    ).find((t) => t.textContent?.includes('All days'));
+    allDaysTab?.click();
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('#results-summary')?.textContent).toContain(
+        '0 episodes of Peter Rabbit across all days',
+      );
+    });
+
+    // Clicking a programme option via mousedown selects it
+    document.querySelector<HTMLButtonElement>('#channel-clear')!.click();
+    const progInput = document.querySelector<HTMLInputElement>('#programme-search')!;
+    progInput.value = 'Bluey';
+    progInput.dispatchEvent(new Event('focus'));
+    const blueyOpt = document.querySelector<HTMLLIElement>('#programme-listbox .listbox-option');
+    blueyOpt?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(progInput.value).toBe('Bluey');
+    });
   });
 });

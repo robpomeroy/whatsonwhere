@@ -9,6 +9,13 @@ import Layout from '../layouts/Layout.astro';
   </header>
 
   <main id="main-content" class="main-content page-shell" tabindex="-1">
+    <noscript>
+      <p class="stale-notice">
+        JavaScript is required to search and filter UK Freeview TV listings. Please enable
+        JavaScript to use What's On Where.
+      </p>
+    </noscript>
+
     <section class="controls-grid" aria-label="Programme and channel filters">
       <div class="panel">
         <label class="field-label" for="programme-search">Programme</label>
@@ -41,7 +48,7 @@ import Layout from '../layouts/Layout.astro';
       </div>
 
       <div class="panel">
-        <div class="input-row" style="justify-content: space-between; align-items: baseline;">
+        <div class="input-row channel-header-row">
           <label class="field-label" for="channel-search">Channels (optional filter)</label>
           <button id="channel-clear" class="btn-secondary" type="button" hidden> Clear all </button>
         </div>
@@ -61,7 +68,7 @@ import Layout from '../layouts/Layout.astro';
       <div id="day-tabs" class="day-strip" role="tablist" aria-label="Available dates"></div>
     </section>
 
-    <section aria-label="Upcoming episodes">
+    <section role="tabpanel" aria-label="Upcoming episodes">
       <p id="stale-notice" class="stale-notice" hidden></p>
       <p id="results-summary" class="results-summary" aria-live="polite">Loading TV schedule…</p>
       <div id="results-list"></div>

@@ -57,18 +57,30 @@ const RADIO_PATTERNS: RegExp[] = [
   /^boom\s+radio/i,
   /^times\s+radio/i,
   /^jazz\s+fm/i,
-  /^gold(?:\s+radio)?$/i,
+  /^gold\s+radio$/i,
+];
+
+const PRIVATE_HOST_PATTERNS: RegExp[] = [
+  /^localhost$/i,
+  /^127\./,
+  /^10\./,
+  /^192\.168\./,
+  /^169\.254\./,
+  /^172\.(1[6-9]|2\d|3[01])\./,
+  /^0\.0\.0\.0$/,
+  /^\[::1?\]$/,
+  /\.local$/i,
 ];
 
 /**
  * Conservatively identifies UK Freeview digital radio stations so TV channels are preserved.
  */
-export function isRadioChannel(id: string, displayName: string): boolean {
-  const combined = `${displayName} ${id}`.trim();
-  if (/\btv\b/i.test(displayName)) {
+export function isRadioChannel(_id: string, displayName: string): boolean {
+  const name = displayName.trim();
+  if (/\btv\b/i.test(name)) {
     return false;
   }
-  return RADIO_PATTERNS.some((pattern) => pattern.test(displayName) || pattern.test(combined));
+  return RADIO_PATTERNS.some((pattern) => pattern.test(name));
 }
 
 function asArray<T>(value: T | T[] | undefined): T[] {
@@ -91,10 +103,23 @@ function extractText(
   return undefined;
 }
 
-function extractIcon(value: XmlIconNode | XmlIconNode[] | undefined): string | undefined {
+/**
+ * Validates and extracts an HTTPS image URL, rejecting non-HTTPS or private/loopback hosts.
+ */
+export function extractSafeIconUrl(
+  value: XmlIconNode | XmlIconNode[] | undefined,
+): string | undefined {
   for (const item of asArray(value)) {
-    const src = item?.['@_src']?.trim();
-    if (src) return src;
+    const raw = item?.['@_src']?.trim();
+    if (!raw) continue;
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== 'https:') continue;
+      if (PRIVATE_HOST_PATTERNS.some((pattern) => pattern.test(parsed.hostname))) continue;
+      return parsed.href;
+    } catch {
+      continue;
+    }
   }
   return undefined;
 }
@@ -152,6 +177,7 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
     attributeNamePrefix: '@_',
     trimValues: true,
     parseTagValue: false,
+    processEntities: false,
   });
 
   const parsed = parser.parse(xmlContent) as {
@@ -175,7 +201,7 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
     if (isRadioChannel(id, name)) continue;
     if (channelIndexById.has(id)) continue;
 
-    const icon = extractIcon(ch.icon);
+    const icon = extractSafeIconUrl(ch.icon);
     channelIndexById.set(id, channels.length);
     channels.push(icon ? { id, name, icon } : { id, name });
   }
@@ -185,9 +211,15 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
   channels.forEach((ch, idx) => channelIndexById.set(ch.id, idx));
 
   const rawProgrammes = asArray(parsed.tv.programme);
-  const programmeTitleSet = new Map<string, { channels: Set<number>; dateKeys: Set<string> }>();
+  const programmeMetaMap = new Map<
+    string,
+    { channels: Set<number>; dateKeys: Set<string>; channelDateKeys: Map<number, Set<string>> }
+  >();
   const dateSet = new Set<string>();
   const broadcastsByDate = new Map<string, Array<Omit<BroadcastRecord, 'p'> & { title: string }>>();
+
+  let matchedChannelEntries = 0;
+  let skippedMalformedEntries = 0;
 
   for (const prog of rawProgrammes) {
     const channelId = prog['@_channel']?.trim();
@@ -199,24 +231,43 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
     const channelIdx = channelIndexById.get(channelId);
     if (channelIdx === undefined) continue;
 
-    const start = parseXmltvTimestamp(startRaw);
-    const stop = parseXmltvTimestamp(stopRaw);
-    const dateKey = getUkDateKey(start);
+    matchedChannelEntries += 1;
 
+    let start: string;
+    let stop: string;
+    try {
+      start = parseXmltvTimestamp(startRaw);
+      stop = parseXmltvTimestamp(stopRaw);
+      if (new Date(stop).getTime() <= new Date(start).getTime()) {
+        throw new Error(`Programme stop (${stop}) is not after start (${start})`);
+      }
+    } catch (error) {
+      skippedMalformedEntries += 1;
+      console.warn(
+        `[epg-parser] Skipping malformed programme "${title}" on "${channelId}":`,
+        error instanceof Error ? error.message : error,
+      );
+      continue;
+    }
+
+    const dateKey = getUkDateKey(start);
     dateSet.add(dateKey);
 
-    let meta = programmeTitleSet.get(title);
+    let meta = programmeMetaMap.get(title);
     if (!meta) {
-      meta = { channels: new Set(), dateKeys: new Set() };
-      programmeTitleSet.set(title, meta);
+      meta = { channels: new Set(), dateKeys: new Set(), channelDateKeys: new Map() };
+      programmeMetaMap.set(title, meta);
     }
     meta.channels.add(channelIdx);
     meta.dateKeys.add(dateKey);
+    const chDates = meta.channelDateKeys.get(channelIdx) ?? new Set<string>();
+    chDates.add(dateKey);
+    meta.channelDateKeys.set(channelIdx, chDates);
 
     const subTitle = extractText(prog['sub-title']);
     const desc = extractText(prog.desc);
     const episode = formatEpisodeNumber(prog['episode-num']);
-    const icon = extractIcon(prog.icon);
+    const icon = extractSafeIconUrl(prog.icon);
 
     const record: Omit<BroadcastRecord, 'p'> & { title: string } = {
       title,
@@ -234,19 +285,31 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
     broadcastsByDate.set(dateKey, list);
   }
 
+  if (matchedChannelEntries > 0 && skippedMalformedEntries / matchedChannelEntries > 0.05) {
+    throw new Error(
+      `Too many malformed programme entries (${skippedMalformedEntries}/${matchedChannelEntries}).`,
+    );
+  }
+
   const dates = [...dateSet].sort();
   const dateIndexByKey = new Map<string, number>();
   dates.forEach((d, idx) => dateIndexByKey.set(d, idx));
 
-  const sortedTitles = [...programmeTitleSet.keys()].sort((a, b) => a.localeCompare(b, 'en-GB'));
+  const sortedTitles = [...programmeMetaMap.keys()].sort((a, b) => a.localeCompare(b, 'en-GB'));
   const programmeIndexByTitle = new Map<string, number>();
   const programmes: ProgrammeIndexEntry[] = sortedTitles.map((title, idx) => {
     programmeIndexByTitle.set(title, idx);
-    const meta = programmeTitleSet.get(title)!;
+    const meta = programmeMetaMap.get(title)!;
+    const channelDates: Record<number, number[]> = {};
+    for (const [chIdx, keys] of meta.channelDateKeys.entries()) {
+      channelDates[chIdx] = [...keys].map((d) => dateIndexByKey.get(d)!).sort((a, b) => a - b);
+    }
+
     return {
       title,
       channels: [...meta.channels].sort((a, b) => a - b),
       dates: [...meta.dateKeys].map((d) => dateIndexByKey.get(d)!).sort((a, b) => a - b),
+      channelDates,
     };
   });
 

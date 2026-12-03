@@ -58,7 +58,7 @@ This runs `npm run build` and `rsync -az --delete --exclude='data/' dist/ ...` s
 
 ### Prerequisites on the NAS
 
-- **Node.js** `>= 22.0.0` (the bundled `npm 10.9.9` works cleanly with `npm ci --omit=dev`)
+- **Node.js** `>= 22.18.0` (required for native `.ts` import in `fetch-epg.mjs`; the bundled `npm 10.9.9` works cleanly with `npm ci --omit=dev`)
 - **rsync** and **OpenSSH** (`ssh`)
 - Outbound HTTPS access to `https://raw.githubusercontent.com/dp247/Freeview-EPG/master/epg.xml`
 
@@ -101,3 +101,14 @@ cp .env.example .env
 - **Download or XML failure:** `scripts/fetch-epg.mjs` writes to a temporary directory first and only swaps `public/data/` on success. If downloading or parsing fails, `daily-update.sh` exits non-zero **before** `rsync` runs, leaving the live website untouched.
 - **Permission denied on `rsync`:** Verify `DEPLOY_USER` has write access to `DEPLOY_PATH` on the remote web server and `DEPLOY_SSH_KEY` has `0600` permissions.
 - **Stale schedule notice on site:** If a daily run fails for more than a day, the website automatically falls back to the earliest available date in the existing data and displays a notice showing when the schedule was last updated.
+
+## Recommended Web Server Headers (Nginx / Static Host)
+
+To ensure returning visitors always see fresh daily schedules and strong browser security:
+
+- **`/data/index.json`:** `Cache-Control: no-cache` (revalidates on each visit; `days/*.json` requests are already cache-busted with `?v=<generatedAt>`).
+- **Security headers:**
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+  - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
+  - `Content-Security-Policy: default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self'`

@@ -1,8 +1,20 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { parseEpgXml } from '../src/lib/epg-parser.ts';
 
 const DEFAULT_EPG_URL = 'https://raw.githubusercontent.com/dp247/Freeview-EPG/master/epg.xml';
+const MAX_XML_BYTES = 50 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 60_000;
 
 function loadDotEnvIfPresent() {
   const envPath = path.resolve('.env');
@@ -25,13 +37,48 @@ function loadDotEnvIfPresent() {
 
 function parseArgs(argv) {
   let inputFile;
+  let outputDir = 'public/data';
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--input' && argv[i + 1]) {
       inputFile = argv[i + 1];
       i += 1;
+    } else if (argv[i] === '--output' && argv[i + 1]) {
+      outputDir = argv[i + 1];
+      i += 1;
     }
   }
-  return { inputFile };
+  return { inputFile, outputDir };
+}
+
+async function readResponseWithLimit(response, maxBytes) {
+  const contentLength = Number(response.headers.get('content-length') ?? '0');
+  if (contentLength > maxBytes) {
+    throw new Error(`EPG XML exceeds maximum allowed size (${contentLength} > ${maxBytes} bytes).`);
+  }
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw new Error(`EPG XML exceeds maximum allowed size (${maxBytes} bytes).`);
+    }
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      throw new Error(`EPG XML exceeds maximum allowed size (${maxBytes} bytes).`);
+    }
+    chunks.push(value);
+  }
+
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 async function loadXmlSource(inputFile) {
@@ -41,26 +88,55 @@ async function loadXmlSource(inputFile) {
     return readFileSync(resolved, 'utf8');
   }
 
-  const url = process.env.EPG_URL?.trim() || DEFAULT_EPG_URL;
-  console.log(`Downloading EPG XML from ${url}`);
-  const response = await fetch(url);
+  const rawUrl = process.env.EPG_URL?.trim() || DEFAULT_EPG_URL;
+  const parsedUrl = new URL(rawUrl);
+  if (parsedUrl.protocol !== 'https:') {
+    throw new Error(`EPG_URL must use https:// (received ${parsedUrl.protocol})`);
+  }
+
+  console.log(`Downloading EPG XML from ${parsedUrl.href}`);
+  const response = await fetch(parsedUrl.href, {
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
   if (!response.ok) {
     throw new Error(`Failed to fetch EPG XML: HTTP ${response.status} ${response.statusText}`);
   }
-  return response.text();
+  return readResponseWithLimit(response, MAX_XML_BYTES);
+}
+
+function acquireLock(lockPath) {
+  mkdirSync(path.dirname(lockPath), { recursive: true });
+  try {
+    const fd = openSync(lockPath, 'wx');
+    writeFileSync(fd, String(process.pid), 'utf8');
+    closeSync(fd);
+  } catch {
+    throw new Error(`Another fetch-epg process appears to be running (lockfile: ${lockPath}).`);
+  }
+}
+
+function releaseLock(lockPath) {
+  if (existsSync(lockPath)) {
+    unlinkSync(lockPath);
+  }
 }
 
 async function main() {
   loadDotEnvIfPresent();
-  const { inputFile } = parseArgs(process.argv.slice(2));
-  const xml = await loadXmlSource(inputFile);
-  const { index, days } = parseEpgXml(xml);
+  const { inputFile, outputDir: rawOutputDir } = parseArgs(process.argv.slice(2));
+  const outputDir = path.resolve(rawOutputDir);
+  const parentDir = path.dirname(outputDir);
+  const lockPath = path.join(parentDir, `.fetch-epg.lock`);
 
-  const outputDir = path.resolve('public/data');
-  const tempDir = path.resolve(`public/.data-tmp-${process.pid}`);
-  const tempDaysDir = path.join(tempDir, 'days');
+  acquireLock(lockPath);
+  const tempDir = path.join(parentDir, `.data-tmp-${process.pid}`);
+  const backupDir = path.join(parentDir, `.data-bak-${process.pid}`);
 
   try {
+    const xml = await loadXmlSource(inputFile);
+    const { index, days } = parseEpgXml(xml);
+
+    const tempDaysDir = path.join(tempDir, 'days');
     mkdirSync(tempDaysDir, { recursive: true });
     writeFileSync(path.join(tempDir, 'index.json'), JSON.stringify(index), 'utf8');
 
@@ -68,19 +144,32 @@ async function main() {
       writeFileSync(path.join(tempDaysDir, `${dateKey}.json`), JSON.stringify(broadcasts), 'utf8');
     }
 
-    if (existsSync(outputDir)) {
-      rmSync(outputDir, { recursive: true, force: true });
+    const hadExisting = existsSync(outputDir);
+    if (hadExisting) {
+      renameSync(outputDir, backupDir);
     }
-    renameSync(tempDir, outputDir);
+
+    try {
+      renameSync(tempDir, outputDir);
+    } catch (swapError) {
+      if (hadExisting && existsSync(backupDir) && !existsSync(outputDir)) {
+        renameSync(backupDir, outputDir);
+      }
+      throw swapError;
+    }
+
+    if (existsSync(backupDir)) {
+      rmSync(backupDir, { recursive: true, force: true });
+    }
 
     console.log(
       `EPG data written: ${index.channels.length} TV channels, ${index.programmes.length} programmes, ${index.dates.length} days.`,
     );
-  } catch (error) {
+  } finally {
     if (existsSync(tempDir)) {
       rmSync(tempDir, { recursive: true, force: true });
     }
-    throw error;
+    releaseLock(lockPath);
   }
 }
 

@@ -72,24 +72,47 @@ export function filterBroadcasts(
   broadcasts: BroadcastRecord[],
   programmeTitle: string,
   selectedChannelIds: string[],
+  programmeIdxOverride?: number,
 ): BroadcastRecord[] {
-  const programmeIdx = index.programmes.findIndex((p) => p.title === programmeTitle);
+  const programmeIdx =
+    programmeIdxOverride ?? index.programmes.findIndex((p) => p.title === programmeTitle);
   if (programmeIdx === -1) return [];
 
   const channelFilter = buildSelectedChannelIndexSet(index.channels, selectedChannelIds);
 
-  return broadcasts
-    .filter((b) => b.p === programmeIdx && (!channelFilter || channelFilter.has(b.c)))
-    .sort((a, b) => a.start.localeCompare(b.start));
+  return broadcasts.filter(
+    (b) => b.p === programmeIdx && (!channelFilter || channelFilter.has(b.c)),
+  );
 }
 
 /**
- * Returns sorted UK date keys (YYYY-MM-DD) where the programme airs.
+ * Returns sorted UK date keys (YYYY-MM-DD) where the programme airs,
+ * scoped to selectedChannelIds when non-empty.
  */
-export function getProgrammeDateKeys(index: EpgIndex, programmeTitle: string): string[] {
+export function getProgrammeDateKeys(
+  index: EpgIndex,
+  programmeTitle: string,
+  selectedChannelIds: string[] = [],
+): string[] {
   const prog = index.programmes.find((p) => p.title === programmeTitle);
   if (!prog) return [];
-  return prog.dates
+
+  const channelFilter = buildSelectedChannelIndexSet(index.channels, selectedChannelIds);
+  let dateIndices: number[];
+
+  if (channelFilter && prog.channelDates) {
+    const merged = new Set<number>();
+    for (const cIdx of channelFilter) {
+      for (const dIdx of prog.channelDates[cIdx] ?? []) {
+        merged.add(dIdx);
+      }
+    }
+    dateIndices = [...merged].sort((a, b) => a - b);
+  } else {
+    dateIndices = prog.dates;
+  }
+
+  return dateIndices
     .map((dateIdx) => index.dates[dateIdx])
     .filter((d): d is string => d !== undefined);
 }

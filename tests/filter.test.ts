@@ -15,9 +15,17 @@ const fixtureXml = readFileSync(path.resolve('tests/fixtures/sample-epg.xml'), '
 const parsed = parseEpgXml(fixtureXml, new Date('2026-12-03T09:00:00.000Z'));
 
 describe('searchProgrammes', () => {
-  it('ranks exact and prefix matches before substring matches', () => {
-    const results = searchProgrammes(parsed.index, 'peter', []);
-    expect(results.map((p) => p.title)).toEqual(['Peter Rabbit']);
+  it('ranks exact, prefix, and substring matches in order', () => {
+    const customIndex = {
+      ...parsed.index,
+      programmes: [
+        { title: 'My Bluey Special', channels: [0], dates: [0] },
+        { title: 'Bluey and Friends', channels: [0], dates: [0] },
+        { title: 'Bluey', channels: [0], dates: [0] },
+      ],
+    };
+    const results = searchProgrammes(customIndex, 'bluey', []);
+    expect(results.map((p) => p.title)).toEqual(['Bluey', 'Bluey and Friends', 'My Bluey Special']);
   });
 
   it('narrows programme list when channels are selected', () => {
@@ -33,6 +41,7 @@ describe('searchChannels', () => {
   it('filters channels case-insensitively', () => {
     const results = searchChannels(parsed.index.channels, 'bbc');
     expect(results.map((c) => c.name)).toEqual(['BBC One London', 'CBBC']);
+    expect(searchChannels(parsed.index.channels, '')).toHaveLength(parsed.index.channels.length);
   });
 });
 
@@ -43,6 +52,7 @@ describe('filterBroadcasts', () => {
     expect(results).toHaveLength(2);
     expect(results[0]?.subTitle).toBe('The Tale of the Greedy Fox');
     expect(results[1]?.subTitle).toBe('The Tale of the Secret Treehouse');
+    expect(filterBroadcasts(parsed.index, dec3, 'Missing Show', [])).toEqual([]);
   });
 
   it('filters out broadcasts not on selected channels', () => {
@@ -53,9 +63,13 @@ describe('filterBroadcasts', () => {
 });
 
 describe('getProgrammeDateKeys', () => {
-  it('returns sorted UK date keys where the programme airs', () => {
-    const dates = getProgrammeDateKeys(parsed.index, 'Peter Rabbit');
-    expect(dates).toEqual(['2026-12-02', '2026-12-03', '2026-12-04']);
+  it('returns sorted UK date keys scoped to selected channels', () => {
+    expect(getProgrammeDateKeys(parsed.index, 'Peter Rabbit')).toEqual([
+      '2026-12-02',
+      '2026-12-03',
+      '2026-12-04',
+    ]);
+    expect(getProgrammeDateKeys(parsed.index, 'Peter Rabbit', ['bbc1-london.uk'])).toEqual([]);
     expect(getProgrammeDateKeys(parsed.index, 'Nonexistent Show')).toEqual([]);
   });
 });
