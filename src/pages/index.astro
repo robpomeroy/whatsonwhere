@@ -1,17 +1,85 @@
 ---
-import '../styles/main.css';
+import Layout from '../layouts/Layout.astro';
 ---
 
-<html lang="en-GB">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>What's On Where — UK Freeview TV Guide</title>
-  </head>
-  <body>
-    <main>
-      <h1>What's On Where</h1>
-      <p>UK Freeview TV episode finder.</p>
-    </main>
-  </body>
-</html>
+<Layout>
+  <header class="site-header page-shell">
+    <h1>What's On Where</h1>
+    <p class="site-tagline">Check when your favourite UK Freeview TV programme is next on.</p>
+  </header>
+
+  <main id="main-content" class="main-content page-shell" tabindex="-1">
+    <section class="controls-grid" aria-label="Programme and channel filters">
+      <div class="panel">
+        <label class="field-label" for="programme-search">Programme</label>
+        <p id="programme-filter-hint" class="field-hint">Searching all Freeview TV channels.</p>
+        <div class="combobox-wrapper">
+          <div class="input-row">
+            <input
+              id="programme-search"
+              class="text-input"
+              type="search"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="programme-listbox"
+              aria-describedby="programme-filter-hint"
+              placeholder="Search programmes, e.g. Peter Rabbit…"
+              autocomplete="off"
+            />
+            <button id="programme-clear" class="btn-secondary" type="button" hidden> Clear </button>
+          </div>
+          <ul
+            id="programme-listbox"
+            class="listbox"
+            role="listbox"
+            aria-label="Matching programmes"
+            hidden
+          >
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="input-row" style="justify-content: space-between; align-items: baseline;">
+          <label class="field-label" for="channel-search">Channels (optional filter)</label>
+          <button id="channel-clear" class="btn-secondary" type="button" hidden> Clear all </button>
+        </div>
+        <input
+          id="channel-search"
+          class="text-input"
+          type="search"
+          placeholder="Filter channels, e.g. CBeebies…"
+          autocomplete="off"
+        />
+        <div id="channel-chips" class="channel-chips" aria-label="Selected channels"></div>
+        <div id="channel-list" class="channel-list" role="group" aria-label="TV channels"></div>
+      </div>
+    </section>
+
+    <section aria-label="Day selector">
+      <div id="day-tabs" class="day-strip" role="tablist" aria-label="Available dates"></div>
+    </section>
+
+    <section aria-label="Upcoming episodes">
+      <p id="stale-notice" class="stale-notice" hidden></p>
+      <p id="results-summary" class="results-summary" aria-live="polite">Loading TV schedule…</p>
+      <div id="results-list"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer page-shell">
+    <span id="schedule-updated">Schedule loading…</span>
+    <span>
+      Listings data from
+      <a href="https://github.com/dp247/Freeview-EPG" rel="noopener noreferrer" target="_blank">
+        Freeview-EPG
+      </a>
+    </span>
+  </footer>
+
+  <script>
+    import { initApp } from '../lib/app.ts';
+    void initApp(document, { baseUrl: import.meta.env.BASE_URL });
+  </script>
+</Layout>
