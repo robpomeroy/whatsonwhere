@@ -122,6 +122,18 @@ export async function initApp(
     programmeInput.value = selectedProgramme;
   }
 
+  function selectProgramme(title: string | null, focusInput = false): void {
+    selectedProgramme = title;
+    saveProgramme(title, storage);
+    programmeInput!.value = title ?? '';
+    combobox.render();
+    refreshDayTabs();
+    void renderResults();
+    if (focusInput) {
+      programmeInput!.focus();
+    }
+  }
+
   const combobox = setupProgrammeCombobox({
     input: programmeInput,
     clearBtn: programmeClearBtn,
@@ -129,14 +141,7 @@ export async function initApp(
     filterHint: programmeFilterHint,
     signal: internalAc.signal,
     getState: () => ({ index, selectedProgramme, selectedChannelIds }),
-    onSelect: (title) => {
-      selectedProgramme = title;
-      saveProgramme(title, storage);
-      programmeInput.value = title ?? '';
-      combobox.render();
-      refreshDayTabs();
-      void renderResults();
-    },
+    onSelect: (title) => selectProgramme(title),
   });
 
   const channelFilter = setupChannelFilter({
@@ -208,15 +213,7 @@ export async function initApp(
       selectedProgramme,
       selectedDay,
       selectedChannelIds,
-      onChooseAnother: () => {
-        selectedProgramme = null;
-        saveProgramme(null, storage);
-        programmeInput!.value = '';
-        combobox.render();
-        refreshDayTabs();
-        void renderResults();
-        programmeInput!.focus();
-      },
+      onChooseAnother: () => selectProgramme(null, true),
       onSelectDay: (d: string) => {
         selectedDay = d;
         refreshDayTabs();

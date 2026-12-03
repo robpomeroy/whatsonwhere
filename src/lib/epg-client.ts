@@ -78,6 +78,7 @@ export class EpgClient {
   private readonly fetchFn: typeof fetch;
   private readonly dayCache = new Map<string, BroadcastRecord[]>();
   private readonly inFlightDays = new Map<string, Promise<BroadcastRecord[]>>();
+  private cacheEpoch = 0;
 
   constructor(baseUrl: string, fetchFn: typeof fetch = fetch) {
     this.baseUrl = baseUrl;
@@ -85,6 +86,7 @@ export class EpgClient {
   }
 
   clearCache(): void {
+    this.cacheEpoch += 1;
     this.dayCache.clear();
   }
 
@@ -113,7 +115,8 @@ export class EpgClient {
     const cached = this.dayCache.get(dateKey);
     if (cached) return cached;
 
-    const existing = this.inFlightDays.get(dateKey);
+    const inFlightKey = `${dateKey}:${generatedAt}`;
+    const existing = this.inFlightDays.get(inFlightKey);
     if (existing) return existing;
 
     const url = joinBase(
@@ -121,6 +124,7 @@ export class EpgClient {
       `data/days/${dateKey}.json?v=${encodeURIComponent(generatedAt)}`,
     );
 
+    const requestEpoch = this.cacheEpoch;
     const fetchFn = this.fetchFn;
     const signal = createTimeoutSignal();
     const promise = (async () => {
@@ -132,15 +136,17 @@ export class EpgClient {
       if (!isValidBroadcastArray(data)) {
         throw new Error(`Invalid broadcast schema for ${dateKey}`);
       }
-      this.dayCache.set(dateKey, data);
+      if (requestEpoch === this.cacheEpoch) {
+        this.dayCache.set(dateKey, data);
+      }
       return data;
     })();
 
-    this.inFlightDays.set(dateKey, promise);
+    this.inFlightDays.set(inFlightKey, promise);
     try {
       return await promise;
     } finally {
-      this.inFlightDays.delete(dateKey);
+      this.inFlightDays.delete(inFlightKey);
     }
   }
 }

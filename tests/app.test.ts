@@ -97,6 +97,44 @@ describe('EpgClient', () => {
     );
     await expect(badProgTypesClient.loadIndex()).rejects.toThrow(/Invalid EPG index/);
 
+    const badChannelDatesClient = new EpgClient(
+      '/',
+      (async () =>
+        new Response(
+          JSON.stringify({
+            generatedAt: '2026-12-03T09:00:00.000Z',
+            dates: ['2026-12-03'],
+            channels: [{ id: 'c1', name: 'C1' }],
+            programmes: [
+              { title: 'Show', channels: [0], dates: [0], channelDates: { 0: ['bad'] } },
+            ],
+          }),
+          { status: 200 },
+        )) as typeof fetch,
+    );
+    await expect(badChannelDatesClient.loadIndex()).rejects.toThrow(/Invalid EPG index/);
+
+    // Cache-epoch safety: in-flight loadDay before clearCache() must not poison cache for new epoch
+    let releaseOldDay!: (res: Response) => void;
+    const epochClient = new EpgClient('/', ((input: RequestInfo | URL) => {
+      if (String(input).includes('v1')) {
+        return new Promise<Response>((resolve) => {
+          releaseOldDay = resolve;
+        });
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify(parsed.days['2026-12-03'] ?? []), { status: 200 }),
+      );
+    }) as typeof fetch);
+
+    const oldPromise = epochClient.loadDay('2026-12-03', 'v1');
+    epochClient.clearCache();
+    const newDay = await epochClient.loadDay('2026-12-03', 'v2');
+    releaseOldDay(new Response(JSON.stringify([]), { status: 200 }));
+    await oldPromise;
+    expect(epochClient.getCachedDay('2026-12-03')).toEqual(newDay);
+    expect(newDay.length).toBeGreaterThan(0);
+
     const badDayClient = new EpgClient(
       '/',
       (async () => new Response(JSON.stringify([{ bad: true }]), { status: 200 })) as typeof fetch,
@@ -800,7 +838,7 @@ describe('initApp UI', () => {
     });
 
     phase = 2;
-    currentTime = new Date('2026-12-04T08:00:00.000Z');
+    currentTime = new Date('2026-12-20T08:00:00.000Z');
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
       get: () => 'visible',
@@ -808,9 +846,8 @@ describe('initApp UI', () => {
     document.dispatchEvent(new Event('visibilitychange'));
 
     await vi.waitFor(() => {
-      expect(document.querySelector('#results-summary')?.textContent).toContain(
-        'Today (Fri 4 Dec)',
-      );
+      expect(document.querySelector('#stale-notice')?.hasAttribute('hidden')).toBe(false);
+      expect(document.querySelector('#results-summary')?.textContent).toContain('Thu 3 Dec');
     });
 
     ctrl.destroy();

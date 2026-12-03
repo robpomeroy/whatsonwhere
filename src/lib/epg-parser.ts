@@ -189,7 +189,7 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
     htmlEntities: true,
     processEntities: {
       enabled: true,
-      maxTotalExpansions: 100_000,
+      maxTotalExpansions: 5_000_000,
     },
   });
 

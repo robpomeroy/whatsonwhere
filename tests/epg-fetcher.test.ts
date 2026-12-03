@@ -61,9 +61,12 @@ describe('parseFetchArgs', () => {
       inputFile: undefined,
       outputDir: 'public/data',
     });
-    expect(parseFetchArgs(['--input', 'a.xml', '--output', 'out/data'])).toEqual({
+    expect(
+      parseFetchArgs(['--input', 'a.xml', '--output', 'out/data', '--stage-dir', 'stage']),
+    ).toEqual({
       inputFile: 'a.xml',
       outputDir: 'out/data',
+      stageDir: 'stage',
     });
   });
 });

@@ -45,9 +45,14 @@ export function parseDotEnvContent(
   }
 }
 
-export function parseFetchArgs(argv: string[]): { inputFile?: string; outputDir: string } {
+export function parseFetchArgs(argv: string[]): {
+  inputFile?: string;
+  outputDir: string;
+  stageDir?: string;
+} {
   let inputFile: string | undefined;
   let outputDir = 'public/data';
+  let stageDir: string | undefined;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--input' && argv[i + 1]) {
       inputFile = argv[i + 1];
@@ -55,9 +60,12 @@ export function parseFetchArgs(argv: string[]): { inputFile?: string; outputDir:
     } else if (argv[i] === '--output' && argv[i + 1]) {
       outputDir = argv[i + 1]!;
       i += 1;
+    } else if (argv[i] === '--stage-dir' && argv[i + 1]) {
+      stageDir = argv[i + 1];
+      i += 1;
     }
   }
-  return { inputFile, outputDir };
+  return { inputFile, outputDir, stageDir };
 }
 
 export async function readResponseWithLimit(
@@ -172,12 +180,19 @@ export function acquireLock(
       if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') {
         throw error;
       }
-      if (attempt === 0 && existsSync(lockPath)) {
-        const pid = Number(readFileSync(lockPath, 'utf8').trim());
-        const ageMs = Date.now() - statSync(lockPath).mtimeMs;
-        if (!isProcessAlive(pid) || ageMs > staleMs) {
-          unlinkSync(lockPath);
-          continue;
+      if (attempt === 0) {
+        try {
+          const pid = Number(readFileSync(lockPath, 'utf8').trim());
+          const ageMs = Date.now() - statSync(lockPath).mtimeMs;
+          if (!isProcessAlive(pid) || ageMs > staleMs) {
+            unlinkSync(lockPath);
+            continue;
+          }
+        } catch (staleError) {
+          if ((staleError as NodeJS.ErrnoException)?.code === 'ENOENT') {
+            continue;
+          }
+          throw staleError;
         }
       }
       throw new Error(`Another fetch-epg process appears to be running (lockfile: ${lockPath}).`, {
@@ -213,9 +228,9 @@ export async function runFetchEpg(
     parseDotEnvContent(readFileSync(envPath, 'utf8'));
   }
 
-  const { inputFile, outputDir: rawOutputDir } = parseFetchArgs(argv);
+  const { inputFile, outputDir: rawOutputDir, stageDir } = parseFetchArgs(argv);
   const outputDir = path.resolve(rawOutputDir);
-  const stageRoot = options.stageRoot ?? path.resolve('.epg-stage');
+  const stageRoot = options.stageRoot ?? path.resolve(stageDir ?? '.epg-stage');
   const lockPath = options.lockPath ?? path.join(stageRoot, 'fetch-epg.lock');
 
   acquireLock(lockPath);
