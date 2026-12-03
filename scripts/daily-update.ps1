@@ -69,7 +69,7 @@ if ($env:DEPLOY_SSH_KEY) {
 $CleanPath = $DeployPath.TrimEnd('/')
 $Target = "${DeployUser}@${DeployHost}:${CleanPath}/data/"
 Write-Log "Publishing public/data/ to $Target via rsync..."
-& rsync -az --delete -e $SshCmd -- 'public/data/' $Target
+& rsync -az --delete --chmod=Du=rwx,Dg=rx,Do=rx,Fu=rw,Fg=r,Fo=r -e $SshCmd -- 'public/data/' $Target
 if ($LASTEXITCODE -ne 0) {
   throw "rsync failed with exit code $LASTEXITCODE"
 }

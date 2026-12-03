@@ -96,6 +96,6 @@ fi
 CLEAN_PATH="${DEPLOY_PATH%/}"
 TARGET="${DEPLOY_USER}@${DEPLOY_HOST}:${CLEAN_PATH}/data/"
 log "Publishing public/data/ to $TARGET via rsync..."
-rsync -az --delete -e "$SSH_CMD" -- public/data/ "$TARGET"
+rsync -az --delete --chmod=Du=rwx,Dg=rx,Do=rx,Fu=rw,Fg=r,Fo=r -e "$SSH_CMD" -- public/data/ "$TARGET"
 
 log "Daily EPG data update completed successfully."

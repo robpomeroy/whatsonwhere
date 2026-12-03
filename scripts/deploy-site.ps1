@@ -71,7 +71,7 @@ if ($env:DEPLOY_SSH_KEY) {
 $CleanPath = $DeployPath.TrimEnd('/')
 $Target = "${DeployUser}@${DeployHost}:${CleanPath}/"
 Write-Log "Deploying static site shell (excluding data/) to $Target via rsync..."
-& rsync -az --delete --exclude='data/' -e $SshCmd -- 'dist/' $Target
+& rsync -az --delete --exclude='data/' --chmod=Du=rwx,Dg=rx,Do=rx,Fu=rw,Fg=r,Fo=r -e $SshCmd -- 'dist/' $Target
 if ($LASTEXITCODE -ne 0) {
   throw "rsync failed with exit code $LASTEXITCODE"
 }

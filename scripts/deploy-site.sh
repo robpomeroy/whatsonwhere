@@ -98,6 +98,6 @@ fi
 CLEAN_PATH="${DEPLOY_PATH%/}"
 TARGET="${DEPLOY_USER}@${DEPLOY_HOST}:${CLEAN_PATH}/"
 log "Deploying static site shell (excluding data/) to $TARGET via rsync..."
-rsync -az --delete --exclude='data/' -e "$SSH_CMD" -- dist/ "$TARGET"
+rsync -az --delete --exclude='data/' --chmod=Du=rwx,Dg=rx,Do=rx,Fu=rw,Fg=r,Fo=r -e "$SSH_CMD" -- dist/ "$TARGET"
 
 log "Static site deployment completed successfully."
