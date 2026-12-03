@@ -70,6 +70,15 @@ describe('EpgClient', () => {
       (async () => new Response(JSON.stringify([{ bad: true }]), { status: 200 })) as typeof fetch,
     );
     await expect(badDayClient.loadDay('2026-12-03', 'v1')).rejects.toThrow(/Invalid broadcast/);
+
+    // Ensure fetchFn is not invoked with EpgClient as `this` (prevents browser Illegal invocation)
+    const thisCheckingFetch = function (this: unknown) {
+      if (this !== undefined) {
+        return Promise.reject(new TypeError('Illegal invocation'));
+      }
+      return Promise.resolve(new Response(JSON.stringify(parsed.index), { status: 200 }));
+    } as typeof fetch;
+    await expect(new EpgClient('/', thisCheckingFetch).loadIndex()).resolves.toBeDefined();
   });
 });
 

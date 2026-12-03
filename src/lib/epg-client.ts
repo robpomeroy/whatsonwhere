@@ -42,7 +42,8 @@ export class EpgClient {
   }
 
   async loadIndex(): Promise<EpgIndex> {
-    const res = await this.fetchFn(joinBase(this.baseUrl, 'data/index.json'), {
+    const fetchFn = this.fetchFn;
+    const res = await fetchFn(joinBase(this.baseUrl, 'data/index.json'), {
       cache: 'no-cache',
     });
     if (!res.ok) {
@@ -71,8 +72,9 @@ export class EpgClient {
       `data/days/${dateKey}.json?v=${encodeURIComponent(generatedAt)}`,
     );
 
+    const fetchFn = this.fetchFn;
     const promise = (async () => {
-      const res = await this.fetchFn(url);
+      const res = await fetchFn(url);
       if (!res.ok) {
         throw new Error(`Failed to load ${dateKey}: HTTP ${res.status}`);
       }
