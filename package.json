@@ -25,11 +25,11 @@
     "prepare": "git config core.hooksPath .githooks"
   },
   "dependencies": {
-    "astro": "^5.7.0",
+    "astro": "^7.4.1",
     "fast-xml-parser": "^5.2.0"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.4",
+    "@astrojs/check": "^0.9.12",
     "@eslint/js": "^9.26.0",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^3.1.3",
