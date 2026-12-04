@@ -78,20 +78,20 @@ const PRIVATE_HOST_PATTERNS: RegExp[] = [
 
 const NON_PROGRAMME_TITLE_PATTERNS: RegExp[] = [/^(?:\.{2,}\s*)?programmes\s+start\s+at\b/i];
 
-const RESIDUAL_NAMED_ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: '\u00A0',
-  ndash: '–',
-  mdash: '—',
-  lsquo: '‘',
-  rsquo: '’',
-  ldquo: '“',
-  rdquo: '”',
-};
+const RESIDUAL_NAMED_ENTITIES = new Map<string, string>([
+  ['amp', '&'],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['quot', '"'],
+  ['apos', "'"],
+  ['nbsp', '\u00A0'],
+  ['ndash', '–'],
+  ['mdash', '—'],
+  ['lsquo', '‘'],
+  ['rsquo', '’'],
+  ['ldquo', '“'],
+  ['rdquo', '”'],
+]);
 
 /**
  * Conservatively identifies off-air placeholder slates such as "..programmes start at 7:00am".
@@ -103,7 +103,7 @@ export function isNonProgrammeTitle(title: string): boolean {
 
 function decodeResidualEntities(text: string): string {
   return text.replace(/&([a-zA-Z]+);/g, (match, name: string) => {
-    return RESIDUAL_NAMED_ENTITIES[name.toLowerCase()] ?? match;
+    return RESIDUAL_NAMED_ENTITIES.get(name.toLowerCase()) ?? match;
   });
 }
 

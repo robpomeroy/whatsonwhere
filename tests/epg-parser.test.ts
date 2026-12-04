@@ -154,14 +154,14 @@ describe('parseEpgXml', () => {
         <title>..programmes start at 7:00am</title>
       </programme>
       <programme start="20261203190000 +0000" stop="20261203200000 +0000" channel="udave.uk">
-        <title>QI &amp;amp; Friends</title>
+        <title>QI &amp;amp; Friends &amp;constructor;</title>
         <sub-title>Part &amp;amp; Parcel</sub-title>
       </programme>
     </tv>`;
 
     const result = parseEpgXml(xml, new Date('2026-12-03T10:00:00.000Z'));
     expect(result.index.channels[0]?.name).toBe('U&Dave ja vu');
-    expect(result.index.programmes.map((p) => p.title)).toEqual(['QI & Friends']);
+    expect(result.index.programmes.map((p) => p.title)).toEqual(['QI & Friends &constructor;']);
     expect(result.days['2026-12-03']?.[0]?.subTitle).toBe('Part & Parcel');
   });
 });
