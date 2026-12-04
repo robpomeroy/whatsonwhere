@@ -76,6 +76,37 @@ const PRIVATE_HOST_PATTERNS: RegExp[] = [
   /\.home\.arpa$/i,
 ];
 
+const NON_PROGRAMME_TITLE_PATTERNS: RegExp[] = [/^(?:\.{2,}\s*)?programmes\s+start\s+at\b/i];
+
+const RESIDUAL_NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: '\u00A0',
+  ndash: '–',
+  mdash: '—',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+};
+
+/**
+ * Conservatively identifies off-air placeholder slates such as "..programmes start at 7:00am".
+ */
+export function isNonProgrammeTitle(title: string): boolean {
+  const normalized = title.trim();
+  return NON_PROGRAMME_TITLE_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+function decodeResidualEntities(text: string): string {
+  return text.replace(/&([a-zA-Z]+);/g, (match, name: string) => {
+    return RESIDUAL_NAMED_ENTITIES[name.toLowerCase()] ?? match;
+  });
+}
+
 /**
  * Conservatively identifies UK Freeview digital radio stations so TV channels are preserved.
  */
@@ -97,10 +128,10 @@ function extractText(
 ): string | undefined {
   for (const item of asArray(value)) {
     if (typeof item === 'string') {
-      const trimmed = item.trim();
+      const trimmed = decodeResidualEntities(item).trim();
       if (trimmed) return trimmed;
     } else if (item && item['#text'] !== undefined) {
-      const trimmed = String(item['#text']).trim();
+      const trimmed = decodeResidualEntities(String(item['#text'])).trim();
       if (trimmed) return trimmed;
     }
   }
@@ -241,6 +272,7 @@ export function parseEpgXml(xmlContent: string, now: Date = new Date()): ParsedE
     const title = extractText(prog.title);
 
     if (!channelId || !startRaw || !stopRaw || !title) continue;
+    if (isNonProgrammeTitle(title)) continue;
     const channelIdx = channelIndexById.get(channelId);
     if (channelIdx === undefined) continue;
 

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   extractSafeIconUrl,
   formatEpisodeNumber,
+  isNonProgrammeTitle,
   isRadioChannel,
   parseEpgXml,
 } from '../src/lib/epg-parser.ts';
@@ -139,5 +140,28 @@ describe('parseEpgXml', () => {
     expect(extractSafeIconUrl({ '@_src': 'https://example.com/a.jpg' })).toBe(
       'https://example.com/a.jpg',
     );
+  });
+
+  it('decodes double-encoded named entities and filters off-air "..programmes start at" entries', () => {
+    expect(isNonProgrammeTitle('..programmes start at 7:00am')).toBe(true);
+    expect(isNonProgrammeTitle('...Programmes Start At 6pm')).toBe(true);
+    expect(isNonProgrammeTitle('Programmes start at 9:00am')).toBe(true);
+    expect(isNonProgrammeTitle('News at Ten')).toBe(false);
+
+    const xml = `<tv>
+      <channel id="udave.uk"><display-name>U&amp;amp;Dave ja vu</display-name></channel>
+      <programme start="20261203020000 +0000" stop="20261203070000 +0000" channel="udave.uk">
+        <title>..programmes start at 7:00am</title>
+      </programme>
+      <programme start="20261203190000 +0000" stop="20261203200000 +0000" channel="udave.uk">
+        <title>QI &amp;amp; Friends</title>
+        <sub-title>Part &amp;amp; Parcel</sub-title>
+      </programme>
+    </tv>`;
+
+    const result = parseEpgXml(xml, new Date('2026-12-03T10:00:00.000Z'));
+    expect(result.index.channels[0]?.name).toBe('U&Dave ja vu');
+    expect(result.index.programmes.map((p) => p.title)).toEqual(['QI & Friends']);
+    expect(result.days['2026-12-03']?.[0]?.subTitle).toBe('Part & Parcel');
   });
 });

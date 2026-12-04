@@ -123,6 +123,14 @@ export function setupProgrammeCombobox(opts: ProgrammeComboboxOptions): Programm
     { signal },
   );
   input.addEventListener('blur', () => close(), { signal });
+  listbox.addEventListener(
+    'mousedown',
+    (e) => {
+      // Keep focus on input when clicking or dragging the listbox scrollbar.
+      e.preventDefault();
+    },
+    { signal },
+  );
 
   input.addEventListener(
     'keydown',

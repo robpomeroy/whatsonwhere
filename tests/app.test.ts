@@ -919,6 +919,15 @@ describe('initApp UI', () => {
     allTab.click();
     expect(document.activeElement?.id).toBe('day-tab-all');
 
+    // Mousedown on listbox scrollbar prevents default blur and keeps dropdown open
+    searchInput.dispatchEvent(new Event('focus'));
+    const listboxEl = document.querySelector<HTMLUListElement>('#programme-listbox')!;
+    expect(listboxEl.hidden).toBe(false);
+    const mousedownEv = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    listboxEl.dispatchEvent(mousedownEv);
+    expect(mousedownEv.defaultPrevented).toBe(true);
+    expect(listboxEl.hidden).toBe(false);
+
     ctrl.destroy();
   });
 
