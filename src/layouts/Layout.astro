@@ -10,6 +10,8 @@ const {
   title = "What's On Where — UK Freeview TV Guide",
   description = 'Find upcoming episodes of your favourite UK Freeview TV programmes.',
 } = Astro.props;
+const rawBase = import.meta.env.BASE_URL;
+const baseUrl = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 ---
 
 <!doctype html>
@@ -19,6 +21,7 @@ const {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <meta name="description" content={description} />
+    <link rel="icon" type="image/svg+xml" href={`${baseUrl}favicon.svg`} />
     <title>{title}</title>
   </head>
   <body>

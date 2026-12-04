@@ -8,6 +8,7 @@ export interface ProgrammeIndexEntry {
   title: string;
   channels: number[];
   dates: number[];
+  channelDates?: Record<number, number[]>;
 }
 
 export interface EpgIndex {

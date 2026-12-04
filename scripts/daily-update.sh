@@ -5,39 +5,22 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 REPO_DIR="$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_DIR"
 
-log() {
-  printf '[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$1"
-}
+# shellcheck source=lib/deploy-common.sh
+. "$SCRIPT_DIR/lib/deploy-common.sh"
 
-if [ -f .env ]; then
-  set -a
-  # shellcheck disable=SC1091
-  . ./.env
-  set +a
-fi
+load_env_file .env
+validate_deploy_vars
 
-: "${DEPLOY_HOST:?DEPLOY_HOST must be set in .env or environment}"
-: "${DEPLOY_USER:?DEPLOY_USER must be set in .env or environment}"
-: "${DEPLOY_PATH:?DEPLOY_PATH must be set in .env or environment}"
+log "Starting daily EPG data fetch..."
+npm run fetch-epg
 
-export ASTRO_TELEMETRY_DISABLED=1
-
-log "Starting daily EPG fetch and static build..."
-npm run update-site
-
-if [ ! -d dist ]; then
-  log "ERROR: dist/ directory not found after build; aborting rsync."
+if [ ! -s public/data/index.json ]; then
+  log "ERROR: public/data/index.json is missing or empty; aborting rsync."
   exit 1
 fi
 
-SSH_PORT="${DEPLOY_SSH_PORT:-22}"
-SSH_CMD="ssh -p $SSH_PORT"
-if [ -n "${DEPLOY_SSH_KEY:-}" ]; then
-  SSH_CMD="$SSH_CMD -i $DEPLOY_SSH_KEY"
-fi
+TARGET="${DEPLOY_USER}@${DEPLOY_HOST}:${CLEAN_PATH}/data/"
+log "Publishing public/data/ to $TARGET via rsync..."
+rsync -az --delay-updates --delete-after --chmod=Du=rwx,Dg=rx,Do=rx,Fu=rw,Fg=r,Fo=r -e "$SSH_CMD" -- public/data/ "$TARGET"
 
-TARGET="${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}"
-log "Publishing dist/ to $TARGET via rsync..."
-rsync -az --delete -e "$SSH_CMD" dist/ "$TARGET"
-
-log "Daily update and publish completed successfully."
+log "Daily EPG data update completed successfully."

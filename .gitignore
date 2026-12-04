@@ -1,5 +1,8 @@
 node_modules/
 dist/
+.qa-dist/
+.qa-public/
+.epg-stage/
 .astro/
 coverage/
 public/data/
@@ -7,3 +10,4 @@ public/data/
 *.log
 .DS_Store
 Thumbs.db
+findings/

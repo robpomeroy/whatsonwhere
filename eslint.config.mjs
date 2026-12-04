@@ -4,7 +4,16 @@ import tseslint from 'typescript-eslint';
 
 export default [
   {
-    ignores: ['dist/', '.astro/', 'node_modules/', 'coverage/', 'public/data/'],
+    ignores: [
+      'dist/',
+      '.qa-dist/',
+      '.qa-public/',
+      '.epg-stage/',
+      '.astro/',
+      'node_modules/',
+      'coverage/',
+      'public/data/',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -24,7 +33,13 @@ export default [
     },
   },
   {
-    files: ['scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs', 'src/lib/epg-fetcher.ts'],
+    languageOptions: {
+      globals: {
+        Buffer: 'readonly',
+        AbortSignal: 'readonly',
+      },
+    },
     rules: {
       'no-console': 'off',
     },
