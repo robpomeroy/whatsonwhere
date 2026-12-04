@@ -29,9 +29,12 @@ DEPLOY_USER=deploy
 DEPLOY_PATH=/var/www/whatsonwhere/
 DEPLOY_SSH_KEY=/path/to/id_ed25519
 DEPLOY_SSH_PORT=22
+
+# Analytics (optional)
+# PLAUSIBLE_SCRIPT_URL=https://plausible.pomeroy.me/js/pa-your-site-id.js
 ```
 
-> **Note:** `.env` is gitignored so credentials and host details are never committed.
+> **Note:** `.env` is gitignored so credentials and host details are never committed. Set `PLAUSIBLE_SCRIPT_URL` to an `https://` script URL on your development PC when you want Plausible Analytics included in the static build; omit or leave it blank to disable analytics.
 
 Ensure your SSH key has strict permissions (`chmod 600 /path/to/id_ed25519`) and that the destination host key is already trusted in `~/.ssh/known_hosts` (run a one-time `ssh` connection as the task user to accept the host key).
 
@@ -111,4 +114,7 @@ To ensure returning visitors always see fresh daily schedules and strong browser
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
-  - `Content-Security-Policy: default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
+  - `Content-Security-Policy` (without analytics):
+    `default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
+  - `Content-Security-Policy` (with `PLAUSIBLE_SCRIPT_URL` enabled — replace `https://<plausible-host>` with your Plausible origin, e.g. `https://plausible.pomeroy.me`, so both the external script, its inline initialisation stub, and event requests in `connect-src` are permitted):
+    `default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self' https://<plausible-host> 'sha256-Ebt84R/xi8miDnxS/0/bkTjVgDRKQpWS1eI09TLbNkg='; connect-src 'self' https://<plausible-host>; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
