@@ -114,4 +114,7 @@ To ensure returning visitors always see fresh daily schedules and strong browser
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
-  - `Content-Security-Policy: default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
+  - `Content-Security-Policy` (without analytics):
+    `default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
+  - `Content-Security-Policy` (with `PLAUSIBLE_SCRIPT_URL` enabled — replace `https://<plausible-host>` with your Plausible origin, e.g. `https://plausible.pomeroy.me`, so both the external script, its inline initialisation stub, and event requests in `connect-src` are permitted):
+    `default-src 'self'; img-src 'self' https:; style-src 'self'; script-src 'self' https://<plausible-host> 'sha256-Ebt84R/xi8miDnxS/0/bkTjVgDRKQpWS1eI09TLbNkg='; connect-src 'self' https://<plausible-host>; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
