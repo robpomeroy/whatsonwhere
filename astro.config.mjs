@@ -1,4 +1,4 @@
-import { defineConfig, passthroughImageService } from 'astro/config';
+import { defineConfig, envField, passthroughImageService } from 'astro/config';
 import { loadEnv } from 'vite';
 
 const mode = process.env.NODE_ENV ?? 'production';
@@ -16,6 +16,15 @@ export default defineConfig({
   base: siteBase,
   outDir,
   publicDir,
+  env: {
+    schema: {
+      PLAUSIBLE_SCRIPT_URL: envField.string({
+        context: 'server',
+        access: 'public',
+        optional: true,
+      }),
+    },
+  },
   image: {
     service: passthroughImageService(),
   },

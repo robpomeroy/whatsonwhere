@@ -29,9 +29,12 @@ DEPLOY_USER=deploy
 DEPLOY_PATH=/var/www/whatsonwhere/
 DEPLOY_SSH_KEY=/path/to/id_ed25519
 DEPLOY_SSH_PORT=22
+
+# Analytics (optional)
+# PLAUSIBLE_SCRIPT_URL=https://plausible.pomeroy.me/js/pa-your-site-id.js
 ```
 
-> **Note:** `.env` is gitignored so credentials and host details are never committed.
+> **Note:** `.env` is gitignored so credentials and host details are never committed. Set `PLAUSIBLE_SCRIPT_URL` to an `https://` script URL on your development PC when you want Plausible Analytics included in the static build; omit or leave it blank to disable analytics.
 
 Ensure your SSH key has strict permissions (`chmod 600 /path/to/id_ed25519`) and that the destination host key is already trusted in `~/.ssh/known_hosts` (run a one-time `ssh` connection as the task user to accept the host key).
 
