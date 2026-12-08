@@ -2,6 +2,8 @@
 
 A fast, static website for checking upcoming episodes of UK terrestrial Freeview television programmes. Built with [Astro](https://astro.build/) and powered by [dp247/Freeview-EPG](https://github.com/dp247/Freeview-EPG).
 
+![Promotional banner for WhatsOnWhere, a free, open-source UK Freeview TV guide. Features bold navy and blue branding, a TV icon displaying the Union Jack, and a preview of the programme-search interface with search, channel filters, day selection and programme listings. Includes links to whatsonwhere.pomeroy.me and the GitHub repository, robpomeroy/whatsonwhere.](images/What’s_On_Where_Banner.jpg)
+
 ## Features
 
 - **Searchable programme selector** with the last selected programme memorised between visits.
